@@ -1,0 +1,1 @@
+Revision files live here. Generate a migration with `alembic revision --autogenerate -m "description"` after defining SQLAlchemy models, then apply with `alembic upgrade head`.
