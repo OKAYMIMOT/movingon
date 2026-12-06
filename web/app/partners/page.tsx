@@ -1,0 +1,143 @@
+"use client";
+
+import { useState } from "react";
+import {
+  PartnerReferral,
+  PartnerSummary,
+  createPartnerReferral,
+  getPartnerSummary,
+  login,
+} from "../../lib/api";
+
+export default function PartnersPage() {
+  const [token, setToken] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [partnerId, setPartnerId] = useState("1");
+  const [summary, setSummary] = useState<PartnerSummary | null>(null);
+  const [propertyName, setPropertyName] = useState("");
+  const [propertyAddress, setPropertyAddress] = useState("");
+  const [referral, setReferral] = useState<PartnerReferral | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await login(email, password);
+      setToken(res.access_token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Login failed");
+    }
+  }
+
+  async function handleLoadPartner(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    setError(null);
+    try {
+      const s = await getPartnerSummary(token, Number(partnerId));
+      setSummary(s);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load partner");
+    }
+  }
+
+  async function handleRefer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    setError(null);
+    try {
+      const ref = await createPartnerReferral(
+        token,
+        Number(partnerId),
+        propertyName,
+        propertyAddress
+      );
+      setReferral(ref);
+      setPropertyName("");
+      setPropertyAddress("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create referral");
+    }
+  }
+
+  return (
+    <main style={{ maxWidth: 720, margin: "2rem auto", padding: "0 1rem" }}>
+      <h1>Enterprise &amp; Insurance Partner Portal</h1>
+      {error && <p style={{ color: "crimson" }}>{error}</p>}
+
+      {!token ? (
+        <form onSubmit={handleLogin} style={{ display: "grid", gap: "0.75rem", maxWidth: 360 }}>
+          <input
+            type="email"
+            placeholder="Partner email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+          <button className="button" type="submit">
+            Sign in
+          </button>
+        </form>
+      ) : (
+        <section style={{ display: "grid", gap: "1.25rem" }}>
+          <form onSubmit={handleLoadPartner} style={{ display: "flex", gap: "0.5rem" }}>
+            <input
+              type="number"
+              min={1}
+              value={partnerId}
+              onChange={(e) => setPartnerId(e.target.value)}
+              placeholder="Partner ID"
+            />
+            <button className="button" type="submit">
+              Load Partner
+            </button>
+          </form>
+
+          {summary && (
+            <div>
+              <h2>{summary.name}</h2>
+              <p>
+                Type: {summary.partner_type} · Status: {summary.active ? "Active" : "Inactive"}
+              </p>
+            </div>
+          )}
+
+          <form onSubmit={handleRefer} style={{ display: "grid", gap: "0.5rem", maxWidth: 420 }}>
+            <h3>Refer a Family Property</h3>
+            <input
+              placeholder="Property name"
+              value={propertyName}
+              onChange={(e) => setPropertyName(e.target.value)}
+              required
+            />
+            <input
+              placeholder="Property address"
+              value={propertyAddress}
+              onChange={(e) => setPropertyAddress(e.target.value)}
+              required
+            />
+            <button className="button" type="submit">
+              Submit Referral
+            </button>
+          </form>
+
+          {referral && (
+            <p>
+              Referral created: <strong>{referral.property_name}</strong> (Property #
+              {referral.property_id}, status: {referral.status})
+            </p>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}

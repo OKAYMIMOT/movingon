@@ -7,6 +7,7 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 # MovingOn Log
 
 ## 2026-12-06
+- **PR #22** (`feat/web-partner-portal-page`): Added Enterprise & Insurance Partner Portal UI (`web/app/partners/page.tsx`).
 - **PR #21** (`feat/web-pilot-metrics-ui`): Surfaced live Pilot Validation Metrics in `web/app/portal/page.tsx`.
 - **PR #20** (`feat/web-pilot-and-partner-api`): Added typed `getPilotMetrics`, `getPartnerSummary`, and `createPartnerReferral` wrappers to `web/lib/api.ts`.
 - **PR #19** (`feat/enterprise-partner-portal`): Added Enterprise & Insurance Partner Portal endpoints (`GET /partners/{id}/summary`, `POST /partners/{id}/referrals` in `app/routers/partners.py`) and `tests/test_partners.py`.
