@@ -282,3 +282,66 @@ export function publishListing(
     token
   );
 }
+
+export interface BuyerInquiry {
+  id: number;
+  property_id: number;
+  listing_id: number;
+  buyer_name: string;
+  buyer_contact: string;
+  message: string;
+  status: string;
+}
+
+export interface PickupSchedule {
+  id: number;
+  property_id: number;
+  listing_id: number;
+  buyer_name: string;
+  scheduled_at: string;
+  status: string;
+}
+
+export interface ServiceProvider {
+  id: number;
+  name: string;
+  service_type: string;
+  contact_email: string;
+}
+
+export interface ProviderBooking {
+  id: number;
+  property_id: number;
+  provider_id: number;
+  service_type: string;
+  scheduled_date: string;
+  status: string;
+}
+
+export function listInquiries(token: string, propertyId: number) {
+  return apiFetch<BuyerInquiry[]>(`/properties/${propertyId}/inquiries`, {}, token);
+}
+
+export function listPickups(token: string, propertyId: number) {
+  return apiFetch<PickupSchedule[]>(`/properties/${propertyId}/pickups`, {}, token);
+}
+
+export function listProviders(token: string) {
+  return apiFetch<ServiceProvider[]>("/providers", {}, token);
+}
+
+export function listBookings(token: string, propertyId: number) {
+  return apiFetch<ProviderBooking[]>(`/properties/${propertyId}/bookings`, {}, token);
+}
+
+export function createBooking(
+  token: string,
+  propertyId: number,
+  payload: { provider_id: number; service_type: string; scheduled_date: string }
+) {
+  return apiFetch<ProviderBooking>(
+    `/properties/${propertyId}/bookings`,
+    { method: "POST", body: JSON.stringify(payload) },
+    token
+  );
+}
