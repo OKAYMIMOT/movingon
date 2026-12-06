@@ -4,22 +4,26 @@ import { useState } from "react";
 import {
   ClearanceReport,
   InventoryItem,
+  MarketplaceListing,
   PilotMetrics,
   Property,
   Room,
   RoomVideo,
   approveItem,
   completeVideoUpload,
+  createListing,
   createProperty,
   createRoom,
   createVideoUpload,
   getClearanceReport,
   getPilotMetrics,
   listItems,
+  listListings,
   listProperties,
   listRoomVideos,
   listRooms,
   login,
+  publishListing,
   register,
 } from "../../lib/api";
 
@@ -43,6 +47,11 @@ export default function PortalPage() {
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [items, setItems] = useState<InventoryItem[]>([]);
+  const [listings, setListings] = useState<MarketplaceListing[]>([]);
+  const [listingItemId, setListingItemId] = useState<string>("");
+  const [listingPlatform, setListingPlatform] = useState("ebay");
+  const [listingTitle, setListingTitle] = useState("");
+  const [listingPrice, setListingPrice] = useState("");
   const [report, setReport] = useState<ClearanceReport | null>(null);
   const [pilotMetrics, setPilotMetrics] = useState<PilotMetrics | null>(null);
 
@@ -65,14 +74,16 @@ export default function PortalPage() {
   async function handleSelectProperty(prop: Property) {
     if (!token) return;
     setSelectedProperty(prop);
-    const [r, i, rep, pm] = await Promise.all([
+    const [r, i, rep, pm, l] = await Promise.all([
       listRooms(token, prop.id),
       listItems(token, prop.id),
       getClearanceReport(token, prop.id),
       getPilotMetrics(token, prop.id),
+      listListings(token, prop.id),
     ]);
     setRooms(r);
     setItems(i);
+    setListings(l);
     setReport(rep);
     setPilotMetrics(pm);
   }
@@ -294,6 +305,87 @@ export default function PortalPage() {
                     </button>
                   ))}
                 </div>
+              </li>
+            ))}
+          </ul>
+
+          <h3>Marketplace Listings ({listings.length})</h3>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!token || !selectedProperty || !listingItemId) return;
+              setError(null);
+              try {
+                await createListing(token, selectedProperty.id, Number(listingItemId), {
+                  platform: listingPlatform,
+                  title: listingTitle,
+                  description: `${listingTitle} (${listingPlatform})`,
+                  price: Number(listingPrice),
+                });
+                setListings(await listListings(token, selectedProperty.id));
+                setListingTitle("");
+                setListingPrice("");
+              } catch (err) {
+                setError((err as Error).message);
+              }
+            }}
+            style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}
+          >
+            <select
+              value={listingItemId}
+              onChange={(e) => setListingItemId(e.target.value)}
+              required
+            >
+              <option value="">Select sell-approved item</option>
+              {items
+                .filter((it) => it.disposition === "sell")
+                .map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {it.name}
+                  </option>
+                ))}
+            </select>
+            <select value={listingPlatform} onChange={(e) => setListingPlatform(e.target.value)}>
+              <option value="ebay">eBay</option>
+              <option value="facebook_marketplace">Facebook Marketplace</option>
+              <option value="craigslist">Craigslist</option>
+            </select>
+            <input
+              placeholder="Listing title"
+              value={listingTitle}
+              onChange={(e) => setListingTitle(e.target.value)}
+              required
+            />
+            <input
+              type="number"
+              step="0.01"
+              placeholder="Price"
+              value={listingPrice}
+              onChange={(e) => setListingPrice(e.target.value)}
+              required
+            />
+            <button className="button" type="submit">
+              Draft listing
+            </button>
+          </form>
+          <ul>
+            {listings.map((l) => (
+              <li key={l.id} style={{ marginBottom: "0.25rem" }}>
+                <strong>{l.title}</strong> ({l.platform}) — ${l.price} [{l.status}]
+                {l.status === "draft" && (
+                  <button
+                    className="button secondary"
+                    type="button"
+                    style={{ marginLeft: "0.5rem" }}
+                    onClick={async () => {
+                      if (!token || !selectedProperty) return;
+                      await publishListing(token, selectedProperty.id, l.id);
+                      setListings(await listListings(token, selectedProperty.id));
+                    }}
+                  >
+                    Publish
+                  </button>
+                )}
               </li>
             ))}
           </ul>

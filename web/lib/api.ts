@@ -236,3 +236,49 @@ export function completeVideoUpload(
     token
   );
 }
+
+export interface MarketplaceListing {
+  id: number;
+  property_id: number;
+  item_id: number;
+  platform: string;
+  title: string;
+  description: string;
+  price: number;
+  status: string;
+  external_id: string | null;
+  external_url: string | null;
+}
+
+export function listListings(token: string, propertyId: number) {
+  return apiFetch<MarketplaceListing[]>(
+    `/properties/${propertyId}/listings`,
+    {},
+    token
+  );
+}
+
+export function createListing(
+  token: string,
+  propertyId: number,
+  itemId: number,
+  payload: { platform: string; title: string; description: string; price: number }
+) {
+  return apiFetch<MarketplaceListing>(
+    `/properties/${propertyId}/items/${itemId}/listings`,
+    { method: "POST", body: JSON.stringify(payload) },
+    token
+  );
+}
+
+export function publishListing(
+  token: string,
+  propertyId: number,
+  listingId: number
+) {
+  return apiFetch<MarketplaceListing>(
+    `/properties/${propertyId}/listings/${listingId}/publish`,
+    { method: "POST" },
+    token
+  );
+}
