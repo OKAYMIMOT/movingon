@@ -88,8 +88,8 @@ def create_partner_referral(
         db,
         user_id=current_user.id,
         action="partner_referral_created",
-        entity_type="property",
-        entity_id=prop.id,
+        resource_type="property",
+        resource_id=prop.id,
         details=f"partner_id={partner_id}",
     )
     db.commit()
