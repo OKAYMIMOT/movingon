@@ -1,4 +1,10 @@
 services:
+  web:
+    build: ./web
+    ports: ["3000:3000"]
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+    depends_on: [api]
   api:
     build: .
     env_file: .env
