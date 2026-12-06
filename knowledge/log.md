@@ -7,6 +7,7 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 # MovingOn Log
 
 ## 2026-12-05
+- **PR #17** (`feat/second-foundation-ci-e2e`): Added Frontend CI workflow (`.github/workflows/frontend-ci.yml`) and end-to-end estate liquidation lifecycle & property-isolation test (`tests/test_e2e_lifecycle.py`).
 - **PR #16** (`feat/frontend-api-portal`): Added typed Next.js API client (`web/lib/api.ts`) and Customer Portal UI (`web/app/portal/page.tsx`).
 - **PR #15** (`feat/admin-and-partners`): Completed Milestone 10 — `PartnerOrganization` model, migration `0010`, `/admin/overview`, `/admin/audit-logs`, `/admin/partners`.
 - **PR #14** (`feat/payments-and-reporting`): Completed Milestone 9 — `FinancialEntry` model, migration `0009`, `/properties/{id}/ledger`, `/properties/{id}/report`.
