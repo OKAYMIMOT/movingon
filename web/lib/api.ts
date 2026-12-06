@@ -176,3 +176,63 @@ export function createPartnerReferral(
     token
   );
 }
+
+export interface RoomVideo {
+  id: number;
+  property_id: number;
+  room_id: number;
+  s3_key: string;
+  filename: string;
+  content_type: string;
+  status: string;
+  duration_seconds: number | null;
+  frame_count: number | null;
+}
+
+export interface VideoUploadResponse {
+  video: RoomVideo;
+  upload_url: string;
+}
+
+export function listRoomVideos(token: string, propertyId: number, roomId: number) {
+  return apiFetch<RoomVideo[]>(
+    `/properties/${propertyId}/rooms/${roomId}/videos`,
+    {},
+    token
+  );
+}
+
+export function createVideoUpload(
+  token: string,
+  propertyId: number,
+  roomId: number,
+  filename: string,
+  contentType = "video/mp4",
+  durationSeconds?: number
+) {
+  return apiFetch<VideoUploadResponse>(
+    `/properties/${propertyId}/rooms/${roomId}/videos`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        filename,
+        content_type: contentType,
+        duration_seconds: durationSeconds ?? null,
+      }),
+    },
+    token
+  );
+}
+
+export function completeVideoUpload(
+  token: string,
+  propertyId: number,
+  roomId: number,
+  videoId: number
+) {
+  return apiFetch<RoomVideo>(
+    `/properties/${propertyId}/rooms/${roomId}/videos/${videoId}/complete`,
+    { method: "POST" },
+    token
+  );
+}

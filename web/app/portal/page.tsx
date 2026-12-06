@@ -7,13 +7,17 @@ import {
   PilotMetrics,
   Property,
   Room,
+  RoomVideo,
   approveItem,
+  completeVideoUpload,
   createProperty,
   createRoom,
+  createVideoUpload,
   getClearanceReport,
   getPilotMetrics,
   listItems,
   listProperties,
+  listRoomVideos,
   listRooms,
   login,
   register,
@@ -33,7 +37,11 @@ export default function PortalPage() {
   const [propAddress, setPropAddress] = useState("");
 
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
   const [roomName, setRoomName] = useState("");
+  const [videos, setVideos] = useState<RoomVideo[]>([]);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [report, setReport] = useState<ClearanceReport | null>(null);
   const [pilotMetrics, setPilotMetrics] = useState<PilotMetrics | null>(null);
@@ -196,9 +204,81 @@ export default function PortalPage() {
           </form>
           <ul>
             {rooms.map((r) => (
-              <li key={r.id}>{r.name}</li>
+              <li key={r.id} style={{ marginBottom: "0.25rem" }}>
+                <button
+                  className="button secondary"
+                  type="button"
+                  onClick={async () => {
+                    if (!token || !selectedProperty) return;
+                    setSelectedRoomId(r.id);
+                    const v = await listRoomVideos(token, selectedProperty.id, r.id);
+                    setVideos(v);
+                  }}
+                >
+                  {r.name}
+                </button>
+              </li>
             ))}
           </ul>
+
+          {selectedRoomId !== null && (
+            <div style={{ marginTop: "1rem", marginBottom: "1rem" }}>
+              <h4>Room Videos & AI Detection</h4>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!token || !selectedProperty || selectedRoomId === null || !videoFile) return;
+                  setError(null);
+                  setUploadingVideo(true);
+                  try {
+                    const { video, upload_url } = await createVideoUpload(
+                      token,
+                      selectedProperty.id,
+                      selectedRoomId,
+                      videoFile.name,
+                      videoFile.type || "video/mp4"
+                    );
+                    await fetch(upload_url, {
+                      method: "PUT",
+                      headers: { "Content-Type": videoFile.type || "video/mp4" },
+                      body: videoFile,
+                    });
+                    await completeVideoUpload(token, selectedProperty.id, selectedRoomId, video.id);
+                    const [v, updatedItems] = await Promise.all([
+                      listRoomVideos(token, selectedProperty.id, selectedRoomId),
+                      listItems(token, selectedProperty.id),
+                    ]);
+                    setVideos(v);
+                    setItems(updatedItems);
+                    setVideoFile(null);
+                  } catch (err) {
+                    setError((err as Error).message);
+                  } finally {
+                    setUploadingVideo(false);
+                  }
+                }}
+                style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", alignItems: "center" }}
+              >
+                <input
+                  type="file"
+                  accept="video/*"
+                  onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)}
+                  required
+                />
+                <button className="button" type="submit" disabled={uploadingVideo || !videoFile}>
+                  {uploadingVideo ? "Uploading..." : "Upload & Detect"}
+                </button>
+              </form>
+              <ul>
+                {videos.map((v) => (
+                  <li key={v.id}>
+                    {v.filename} — <strong>{v.status}</strong>
+                    {v.frame_count !== null ? ` (${v.frame_count} frames)` : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <h3>Inventory ({items.length})</h3>
           <ul>
