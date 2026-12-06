@@ -64,6 +64,9 @@ export default function PartnersPage() {
 
   return (
     <main style={{ maxWidth: 720, margin: "2rem auto", padding: "0 1rem" }}>
+      <p style={{ marginBottom: "0.5rem" }}>
+        <a href="/portal">← Customer Portal</a>
+      </p>
       <h1>Enterprise &amp; Insurance Partner Portal</h1>
       {error && <p style={{ color: "crimson" }}>{error}</p>}
 
