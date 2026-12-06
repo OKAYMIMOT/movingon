@@ -59,9 +59,7 @@ class ItemResponse(BaseModel):
 def _needs_human_review(confidence_score: float, estimated_value: float | None) -> bool:
     if confidence_score < LOW_CONFIDENCE_THRESHOLD:
         return True
-    if estimated_value is not None and estimated_value >= HIGH_VALUE_THRESHOLD:
-        return True
-    return False
+    return bool(estimated_value is not None and estimated_value >= HIGH_VALUE_THRESHOLD)
 
 
 @router.post(
