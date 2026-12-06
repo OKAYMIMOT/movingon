@@ -341,3 +341,18 @@ class FinancialEntry(Base):
         default=lambda: datetime.now(UTC),
         nullable=False,
     )
+
+
+class PartnerOrganization(Base):
+    __tablename__ = "partner_organizations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    partner_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    contact_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
