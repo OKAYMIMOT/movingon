@@ -6,6 +6,9 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-06
+- **PR #19** (`feat/enterprise-partner-portal`): Added Enterprise & Insurance Partner Portal endpoints (`GET /partners/{id}/summary`, `POST /partners/{id}/referrals` in `app/routers/partners.py`) and `tests/test_partners.py`.
+
 ## 2026-12-05
 - **PR #18** (`feat/pilot-metrics`): Added `GET /properties/{id}/pilot-metrics` (`app/routers/pilot.py`) and `tests/test_pilot.py` for Section 7 real-world pilot validation metrics.
 - **PR #17** (`feat/second-foundation-ci-e2e`): Added end-to-end estate liquidation lifecycle & property-isolation test (`tests/test_e2e_lifecycle.py`).
