@@ -4,6 +4,7 @@ from app.config import settings
 from app.routers.auth import router as auth_router
 from app.routers.inventory import router as inventory_router
 from app.routers.properties import router as properties_router
+from app.routers.valuations import router as valuations_router
 from app.routers.videos import router as videos_router
 from app.storage import storage_status
 
@@ -12,6 +13,7 @@ app.include_router(auth_router)
 app.include_router(properties_router)
 app.include_router(videos_router)
 app.include_router(inventory_router)
+app.include_router(valuations_router)
 
 @app.get("/health/live", tags=["health"])
 def live():
