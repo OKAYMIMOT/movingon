@@ -2,24 +2,33 @@
 
 import { useState } from "react";
 import {
+  BuyerInquiry,
   ClearanceReport,
   InventoryItem,
   MarketplaceListing,
+  PickupSchedule,
   PilotMetrics,
   Property,
+  ProviderBooking,
   Room,
   RoomVideo,
+  ServiceProvider,
   approveItem,
   completeVideoUpload,
+  createBooking,
   createListing,
   createProperty,
   createRoom,
   createVideoUpload,
   getClearanceReport,
   getPilotMetrics,
+  listBookings,
+  listInquiries,
   listItems,
   listListings,
+  listPickups,
   listProperties,
+  listProviders,
   listRoomVideos,
   listRooms,
   login,
@@ -52,6 +61,12 @@ export default function PortalPage() {
   const [listingPlatform, setListingPlatform] = useState("ebay");
   const [listingTitle, setListingTitle] = useState("");
   const [listingPrice, setListingPrice] = useState("");
+  const [inquiries, setInquiries] = useState<BuyerInquiry[]>([]);
+  const [pickups, setPickups] = useState<PickupSchedule[]>([]);
+  const [providers, setProviders] = useState<ServiceProvider[]>([]);
+  const [bookings, setBookings] = useState<ProviderBooking[]>([]);
+  const [bookingProviderId, setBookingProviderId] = useState("");
+  const [bookingDate, setBookingDate] = useState("");
   const [report, setReport] = useState<ClearanceReport | null>(null);
   const [pilotMetrics, setPilotMetrics] = useState<PilotMetrics | null>(null);
 
@@ -74,16 +89,24 @@ export default function PortalPage() {
   async function handleSelectProperty(prop: Property) {
     if (!token) return;
     setSelectedProperty(prop);
-    const [r, i, rep, pm, l] = await Promise.all([
+    const [r, i, rep, pm, l, inq, pck, prv, bkg] = await Promise.all([
       listRooms(token, prop.id),
       listItems(token, prop.id),
       getClearanceReport(token, prop.id),
       getPilotMetrics(token, prop.id),
       listListings(token, prop.id),
+      listInquiries(token, prop.id),
+      listPickups(token, prop.id),
+      listProviders(token),
+      listBookings(token, prop.id),
     ]);
     setRooms(r);
     setItems(i);
     setListings(l);
+    setInquiries(inq);
+    setPickups(pck);
+    setProviders(prv);
+    setBookings(bkg);
     setReport(rep);
     setPilotMetrics(pm);
   }
@@ -386,6 +409,60 @@ export default function PortalPage() {
                     Publish
                   </button>
                 )}
+              </li>
+            ))}
+          </ul>
+
+          <h3>Logistics &amp; Service Providers</h3>
+          <p className="note">
+            Inquiries: {inquiries.length} · Pickups: {pickups.length} · Bookings: {bookings.length}
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!token || !selectedProperty || !bookingProviderId || !bookingDate) return;
+              setError(null);
+              try {
+                const provider = providers.find((p) => p.id === Number(bookingProviderId));
+                await createBooking(token, selectedProperty.id, {
+                  provider_id: Number(bookingProviderId),
+                  service_type: provider?.service_type || "moving",
+                  scheduled_date: bookingDate,
+                });
+                setBookings(await listBookings(token, selectedProperty.id));
+                setBookingDate("");
+              } catch (err) {
+                setError((err as Error).message);
+              }
+            }}
+            style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}
+          >
+            <select
+              value={bookingProviderId}
+              onChange={(e) => setBookingProviderId(e.target.value)}
+              required
+            >
+              <option value="">Select service provider</option>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.service_type})
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={bookingDate}
+              onChange={(e) => setBookingDate(e.target.value)}
+              required
+            />
+            <button className="button" type="submit">
+              Book provider
+            </button>
+          </form>
+          <ul>
+            {bookings.map((b) => (
+              <li key={b.id}>
+                Provider #{b.provider_id} ({b.service_type}) — {b.scheduled_date} [{b.status}]
               </li>
             ))}
           </ul>
