@@ -121,3 +121,58 @@ export function approveItem(token: string, propertyId: number, itemId: number, d
 export function getClearanceReport(token: string, propertyId: number) {
   return apiFetch<ClearanceReport>(`/properties/${propertyId}/report`, {}, token);
 }
+
+export interface PilotMetrics {
+  property_id: number;
+  total_rooms: number;
+  total_items: number;
+  human_review_items: number;
+  automation_percentage: number;
+  listings_generated: number;
+  items_sold: number;
+  sales_conversion_rate: number;
+  gross_sales_proceeds: number;
+  removal_expenses: number;
+  net_proceeds: number;
+}
+
+export interface PartnerSummary {
+  partner_id: number;
+  name: string;
+  partner_type: string;
+  active: boolean;
+}
+
+export interface PartnerReferral {
+  partner_id: number;
+  property_id: number;
+  property_name: string;
+  status: string;
+}
+
+export function getPilotMetrics(token: string, propertyId: number) {
+  return apiFetch<PilotMetrics>(`/properties/${propertyId}/pilot-metrics`, {}, token);
+}
+
+export function getPartnerSummary(token: string, partnerId: number) {
+  return apiFetch<PartnerSummary>(`/partners/${partnerId}/summary`, {}, token);
+}
+
+export function createPartnerReferral(
+  token: string,
+  partnerId: number,
+  propertyName: string,
+  propertyAddress: string
+) {
+  return apiFetch<PartnerReferral>(
+    `/partners/${partnerId}/referrals`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        property_name: propertyName,
+        property_address: propertyAddress,
+      }),
+    },
+    token
+  );
+}
