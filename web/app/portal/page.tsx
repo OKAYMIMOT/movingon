@@ -4,12 +4,14 @@ import { useState } from "react";
 import {
   ClearanceReport,
   InventoryItem,
+  PilotMetrics,
   Property,
   Room,
   approveItem,
   createProperty,
   createRoom,
   getClearanceReport,
+  getPilotMetrics,
   listItems,
   listProperties,
   listRooms,
@@ -34,6 +36,7 @@ export default function PortalPage() {
   const [roomName, setRoomName] = useState("");
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [report, setReport] = useState<ClearanceReport | null>(null);
+  const [pilotMetrics, setPilotMetrics] = useState<PilotMetrics | null>(null);
 
   async function handleAuth(e: React.FormEvent) {
     e.preventDefault();
@@ -54,14 +57,16 @@ export default function PortalPage() {
   async function handleSelectProperty(prop: Property) {
     if (!token) return;
     setSelectedProperty(prop);
-    const [r, i, rep] = await Promise.all([
+    const [r, i, rep, pm] = await Promise.all([
       listRooms(token, prop.id),
       listItems(token, prop.id),
       getClearanceReport(token, prop.id),
+      getPilotMetrics(token, prop.id),
     ]);
     setRooms(r);
     setItems(i);
     setReport(rep);
+    setPilotMetrics(pm);
   }
 
   async function handleCreateProperty(e: React.FormEvent) {
@@ -221,6 +226,18 @@ export default function PortalPage() {
                 Removal: ${report.removal_expenses} · <strong>Net: ${report.net_proceeds}</strong>
               </p>
               <p>Status: {report.clearance_complete ? "Complete" : "In progress"}</p>
+            </div>
+          )}
+
+          {pilotMetrics && (
+            <div>
+              <h3>Pilot Validation Metrics</h3>
+              <p>
+                Rooms: {pilotMetrics.total_rooms} · Items: {pilotMetrics.total_items} ·
+                Automation: {pilotMetrics.automation_percentage}% ·
+                Listings: {pilotMetrics.listings_generated} ·
+                Sold: {pilotMetrics.items_sold} ({pilotMetrics.sales_conversion_rate}%)
+              </p>
             </div>
           )}
         </section>
