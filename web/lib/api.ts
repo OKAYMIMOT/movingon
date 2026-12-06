@@ -1,0 +1,123 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+export interface User {
+  id: number;
+  email: string;
+  full_name: string;
+  role: string;
+}
+
+export interface Property {
+  id: number;
+  name: string;
+  address: string;
+  owner_id: number;
+  status: string;
+}
+
+export interface Room {
+  id: number;
+  property_id: number;
+  name: string;
+  floor: string | null;
+  notes: string | null;
+}
+
+export interface InventoryItem {
+  id: number;
+  property_id: number;
+  room_id: number;
+  name: string;
+  category: string | null;
+  condition: string;
+  confidence_score: number;
+  requires_human_review: boolean;
+  estimated_value: number | null;
+  disposition: string;
+}
+
+export interface ClearanceReport {
+  property_id: number;
+  total_items: number;
+  items_by_disposition: Record<string, number>;
+  gross_sales_proceeds: number;
+  service_fees: number;
+  removal_expenses: number;
+  net_proceeds: number;
+  clearance_complete: boolean;
+}
+
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  token?: string
+): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${API_URL}${path}`, { ...options, headers });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `Request failed (${res.status})`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function login(email: string, password: string) {
+  return apiFetch<{ access_token: string; token_type: string }>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function register(email: string, full_name: string, password: string) {
+  return apiFetch<User>("/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email, full_name, password, role: "owner" }),
+  });
+}
+
+export function listProperties(token: string) {
+  return apiFetch<Property[]>("/properties", {}, token);
+}
+
+export function createProperty(token: string, name: string, address: string) {
+  return apiFetch<Property>(
+    "/properties",
+    { method: "POST", body: JSON.stringify({ name, address }) },
+    token
+  );
+}
+
+export function listRooms(token: string, propertyId: number) {
+  return apiFetch<Room[]>(`/properties/${propertyId}/rooms`, {}, token);
+}
+
+export function createRoom(token: string, propertyId: number, name: string, floor?: string) {
+  return apiFetch<Room>(
+    `/properties/${propertyId}/rooms`,
+    { method: "POST", body: JSON.stringify({ name, floor: floor || null }) },
+    token
+  );
+}
+
+export function listItems(token: string, propertyId: number) {
+  return apiFetch<InventoryItem[]>(`/properties/${propertyId}/items`, {}, token);
+}
+
+export function approveItem(token: string, propertyId: number, itemId: number, disposition: string) {
+  return apiFetch(
+    `/properties/${propertyId}/items/${itemId}/approve`,
+    { method: "POST", body: JSON.stringify({ disposition }) },
+    token
+  );
+}
+
+export function getClearanceReport(token: string, propertyId: number) {
+  return apiFetch<ClearanceReport>(`/properties/${propertyId}/report`, {}, token);
+}

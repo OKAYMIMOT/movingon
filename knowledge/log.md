@@ -1,0 +1,21 @@
+---
+type: Chronological Log
+title: MovingOn Session & Architecture Log
+description: Reverse-chronological log of milestones, migrations, and pull requests.
+---
+
+# MovingOn Log
+
+## 2026-12-05
+- **PR #17** (`feat/second-foundation-ci-e2e`): Added Frontend CI workflow (`.github/workflows/frontend-ci.yml`) and end-to-end estate liquidation lifecycle & property-isolation test (`tests/test_e2e_lifecycle.py`).
+- **PR #16** (`feat/frontend-api-portal`): Added typed Next.js API client (`web/lib/api.ts`) and Customer Portal UI (`web/app/portal/page.tsx`).
+- **PR #15** (`feat/admin-and-partners`): Completed Milestone 10 — `PartnerOrganization` model, migration `0010`, `/admin/overview`, `/admin/audit-logs`, `/admin/partners`.
+- **PR #14** (`feat/payments-and-reporting`): Completed Milestone 9 — `FinancialEntry` model, migration `0009`, `/properties/{id}/ledger`, `/properties/{id}/report`.
+- **PR #13** (`feat/logistics-and-providers`): Completed Milestone 8 — `BuyerInquiry`, `PickupSchedule`, `ServiceProvider`, `ProviderBooking` models, migration `0008`.
+- **PR #12** (`feat/marketplace-listings`): Completed Milestone 7 — `MarketplaceListing` model, migration `0007`, draft/publish endpoints with `sell` approval safeguard.
+- **PR #11** (`feat/valuations-and-approvals`): Completed Milestone 6 — `ComparableSale`, `DispositionApproval` models, migration `0006`, median valuation & human-review safeguard.
+- **PR #10** (`feat/inventory-and-ai-detection`): Completed Milestone 5 — `InventoryItem` model, migration `0005`, automatic human-review flagging.
+- **PR #9** (`feat/video-uploads-processing`): Completed Milestone 4 — `RoomVideo` model, migration `0004`, S3 presigned URLs, Celery `process_room_video` task.
+- **PR #8** (`feat/property-room-management`): Completed Milestone 3 — `Property`, `PropertyMember`, `Room` models, migration `0003`, property-level isolation.
+- **PR #7** (`feat/auth-and-permissions`): Completed Milestone 2 — `User`, `AuditLog` models, migration `0002`, Argon2 + JWT auth, RBAC.
+- **PR #1–#6**: Completed Milestone 1 — project charter, FastAPI/Docker/Postgres/Redis/S3 foundation, Next.js frontend, Backend CI (`ruff` + `pytest`), Alembic setup, and `render.yaml`.

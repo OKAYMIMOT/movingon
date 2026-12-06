@@ -1,0 +1,230 @@
+"use client";
+
+import { useState } from "react";
+import {
+  ClearanceReport,
+  InventoryItem,
+  Property,
+  Room,
+  approveItem,
+  createProperty,
+  createRoom,
+  getClearanceReport,
+  listItems,
+  listProperties,
+  listRooms,
+  login,
+  register,
+} from "../../lib/api";
+
+export default function PortalPage() {
+  const [token, setToken] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [isRegister, setIsRegister] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
+  const [propName, setPropName] = useState("");
+  const [propAddress, setPropAddress] = useState("");
+
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [roomName, setRoomName] = useState("");
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [report, setReport] = useState<ClearanceReport | null>(null);
+
+  async function handleAuth(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      if (isRegister) {
+        await register(email, fullName, password);
+      }
+      const res = await login(email, password);
+      setToken(res.access_token);
+      const props = await listProperties(res.access_token);
+      setProperties(props);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Authentication failed");
+    }
+  }
+
+  async function handleSelectProperty(prop: Property) {
+    if (!token) return;
+    setSelectedProperty(prop);
+    const [r, i, rep] = await Promise.all([
+      listRooms(token, prop.id),
+      listItems(token, prop.id),
+      getClearanceReport(token, prop.id),
+    ]);
+    setRooms(r);
+    setItems(i);
+    setReport(rep);
+  }
+
+  async function handleCreateProperty(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    const prop = await createProperty(token, propName, propAddress);
+    setProperties([...properties, prop]);
+    setPropName("");
+    setPropAddress("");
+    await handleSelectProperty(prop);
+  }
+
+  async function handleCreateRoom(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || !selectedProperty) return;
+    const room = await createRoom(token, selectedProperty.id, roomName);
+    setRooms([...rooms, room]);
+    setRoomName("");
+  }
+
+  async function handleApprove(itemId: number, disposition: string) {
+    if (!token || !selectedProperty) return;
+    setError(null);
+    try {
+      await approveItem(token, selectedProperty.id, itemId, disposition);
+      await handleSelectProperty(selectedProperty);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Approval failed");
+    }
+  }
+
+  if (!token) {
+    return (
+      <main>
+        <p className="eyebrow">MOVINGON · FAMILY PORTAL</p>
+        <h1>{isRegister ? "Create your account" : "Sign in"}</h1>
+        {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
+        <form onSubmit={handleAuth} style={{ display: "grid", gap: "0.75rem", maxWidth: 360 }}>
+          {isRegister && (
+            <input
+              placeholder="Full name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              required
+            />
+          )}
+          <input
+            type="email"
+            placeholder="Email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+          <button className="button" type="submit">
+            {isRegister ? "Create account" : "Sign in"}
+          </button>
+        </form>
+        <p className="note">
+          <button type="button" onClick={() => setIsRegister(!isRegister)}>
+            {isRegister ? "Already have an account? Sign in" : "Need an account? Register"}
+          </button>
+        </p>
+      </main>
+    );
+  }
+
+  return (
+    <main>
+      <p className="eyebrow">MOVINGON · FAMILY PORTAL</p>
+      <h1>Your Properties</h1>
+      {error && <p style={{ color: "#b91c1c" }}>{error}</p>}
+
+      <form onSubmit={handleCreateProperty} style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+        <input
+          placeholder="Property name"
+          value={propName}
+          onChange={(e) => setPropName(e.target.value)}
+          required
+        />
+        <input
+          placeholder="Address"
+          value={propAddress}
+          onChange={(e) => setPropAddress(e.target.value)}
+          required
+        />
+        <button className="button" type="submit">
+          Add property
+        </button>
+      </form>
+
+      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "1.5rem" }}>
+        {properties.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className="button"
+            onClick={() => handleSelectProperty(p)}
+          >
+            {p.name}
+          </button>
+        ))}
+      </div>
+
+      {selectedProperty && (
+        <section>
+          <h2>{selectedProperty.name}</h2>
+          <p className="note">{selectedProperty.address}</p>
+
+          <h3>Rooms ({rooms.length})</h3>
+          <form onSubmit={handleCreateRoom} style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+            <input
+              placeholder="Room name (e.g. Living Room)"
+              value={roomName}
+              onChange={(e) => setRoomName(e.target.value)}
+              required
+            />
+            <button className="button" type="submit">
+              Add room
+            </button>
+          </form>
+          <ul>
+            {rooms.map((r) => (
+              <li key={r.id}>{r.name}</li>
+            ))}
+          </ul>
+
+          <h3>Inventory ({items.length})</h3>
+          <ul>
+            {items.map((item) => (
+              <li key={item.id} style={{ marginBottom: "0.5rem" }}>
+                <strong>{item.name}</strong> — {item.disposition}
+                {item.estimated_value !== null ? ` ($${item.estimated_value})` : ""}
+                {item.requires_human_review ? " [Needs review]" : ""}
+                <div style={{ display: "inline-flex", gap: "0.25rem", marginLeft: "0.5rem" }}>
+                  {(["sell", "keep", "donate", "remove"] as const).map((d) => (
+                    <button key={d} type="button" onClick={() => handleApprove(item.id, d)}>
+                      {d}
+                    </button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {report && (
+            <div>
+              <h3>Clearance &amp; Financial Report</h3>
+              <p>
+                Gross sales: ${report.gross_sales_proceeds} · Fees: ${report.service_fees} ·
+                Removal: ${report.removal_expenses} · <strong>Net: ${report.net_proceeds}</strong>
+              </p>
+              <p>Status: {report.clearance_complete ? "Complete" : "In progress"}</p>
+            </div>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
