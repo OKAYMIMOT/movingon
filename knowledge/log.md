@@ -7,7 +7,11 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 # MovingOn Log
 
 ## 2026-12-06
-- **feat/web-room-video-upload**: Added typed room video upload/list/complete wrappers (`RoomVideo`, `VideoUploadResponse`, `listRoomVideos`, `createVideoUpload`, `completeVideoUpload`) in `web/lib/api.ts` and wired Room Videos & AI Detection upload UI into `web/app/portal/page.tsx`.
+- **PR #30** (`feat/web-guided-portal-and-publisher`): Redesigned `web/app/portal/page.tsx` into a black/white/gray 3-step guided flow (onboarding, camera permission modal, live rear-camera scan, disposition selector, marketplace connections, full-width calendar, 10-mile junk removal) and wired `publish_listing_to_marketplace` Celery task in `app/worker.py` + `app/routers/listings.py`.
+- **PR #29** (`feat/web-admin-portal`): Added Admin Overview & Audit Logs UI at `web/app/admin/page.tsx` (`/admin`).
+- **PR #28** (`feat/web-logistics-providers`): Added Logistics & Service Providers UI (`listInquiries`, `listPickups`, `listProviders`, `listBookings`, `createBooking`) to `web/lib/api.ts` and `web/app/portal/page.tsx`.
+- **PR #27** (`feat/web-marketplace-listings`): Added Marketplace Listings draft & publish UI (`listListings`, `createListing`, `publishListing`) to `web/lib/api.ts` and `web/app/portal/page.tsx`.
+- **PR #26** (`feat/web-room-video-upload`): Added Room Video Upload & AI Detection UI (`listRoomVideos`, `createVideoUpload`, `completeVideoUpload`) to `web/lib/api.ts` and `web/app/portal/page.tsx`.
 - **PR #25** (`feat/ai-video-detection-pipeline`): Implemented `app/services/vision.py` (OpenCV keyframe extraction + Gemini Vision object detection) wired into `app/worker.py` (`process_room_video`) and `tests/test_vision_pipeline.py`.
 - **PR #24** (`feat/web-partner-nav`): Added navigation link from `/partners` to `/portal` in `web/app/partners/page.tsx`.
 - **PR #23** (`docs/okf-sync`): Synced `knowledge/backend/index.md` and `knowledge/app/index.md` with `pilot`, `partners`, E2E/pilot/partner tests, and `web/app/partners/page.tsx`.
