@@ -7,6 +7,7 @@ from app.routers.finance import router as finance_router
 from app.routers.inventory import router as inventory_router
 from app.routers.listings import router as listings_router
 from app.routers.logistics import router as logistics_router
+from app.routers.pilot import router as pilot_router
 from app.routers.properties import router as properties_router
 from app.routers.valuations import router as valuations_router
 from app.routers.videos import router as videos_router
@@ -22,6 +23,7 @@ app.include_router(listings_router)
 app.include_router(logistics_router)
 app.include_router(finance_router)
 app.include_router(admin_router)
+app.include_router(pilot_router)
 
 @app.get("/health/live", tags=["health"])
 def live():
