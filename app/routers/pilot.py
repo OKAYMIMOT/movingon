@@ -37,7 +37,7 @@ def get_pilot_metrics(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_property_member(db, property_id, current_user)
+    _require_property_member(db, property_id, current_user.id)
 
     rooms = db.scalars(select(Room).where(Room.property_id == property_id)).all()
     items = db.scalars(
