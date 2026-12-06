@@ -112,4 +112,4 @@ def test_e2e_estate_liquidation_lifecycle_and_isolation():
 
     report_res = client.get(f"/properties/{property_id}/report", headers=owner_headers)
     assert report_res.status_code == 200
-    assert report_res.json()["total_proceeds"] >= 425.0
+    assert report_res.json()["gross_sales_proceeds"] >= 425.0
