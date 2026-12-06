@@ -92,7 +92,7 @@ def test_e2e_estate_liquidation_lifecycle_and_isolation():
 
     # 4. Approve disposition for sale
     approval_res = client.post(
-        f"/properties/{property_id}/inventory/{item_id}/approve",
+        f"/properties/{property_id}/items/{item_id}/approve",
         json={"disposition": "sell"},
         headers=owner_headers,
     )
