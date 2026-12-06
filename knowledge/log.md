@@ -7,6 +7,7 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 # MovingOn Log
 
 ## 2026-12-06
+- **PR #24** (`feat/web-partner-nav`): Added navigation link from `/partners` to `/portal` in `web/app/partners/page.tsx`.
 - **PR #23** (`docs/okf-sync`): Synced `knowledge/backend/index.md` and `knowledge/app/index.md` with `pilot`, `partners`, E2E/pilot/partner tests, and `web/app/partners/page.tsx`.
 - **PR #22** (`feat/web-partner-portal-page`): Added Enterprise & Insurance Partner Portal UI (`web/app/partners/page.tsx`).
 - **PR #21** (`feat/web-pilot-metrics-ui`): Surfaced live Pilot Validation Metrics in `web/app/portal/page.tsx`.
