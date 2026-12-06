@@ -72,7 +72,6 @@ def create_partner_referral(
     prop = Property(
         name=payload.property_name,
         address=payload.property_address,
-        created_by_user_id=current_user.id,
     )
     db.add(prop)
     db.flush()
