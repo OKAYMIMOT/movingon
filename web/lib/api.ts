@@ -345,3 +345,30 @@ export function createBooking(
     token
   );
 }
+
+export interface AdminOverview {
+  total_users: number;
+  total_properties: number;
+  total_items: number;
+  items_needing_review: number;
+  total_listings: number;
+  total_partners: number;
+}
+
+export interface AuditLogEntry {
+  id: number;
+  user_id: number | null;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  details: string | null;
+  created_at: string;
+}
+
+export function getAdminOverview(token: string) {
+  return apiFetch<AdminOverview>("/admin/overview", {}, token);
+}
+
+export function listAuditLogs(token: string) {
+  return apiFetch<AuditLogEntry[]>("/admin/audit-logs", {}, token);
+}
