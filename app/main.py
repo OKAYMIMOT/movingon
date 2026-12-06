@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.config import settings
 from app.routers.auth import router as auth_router
+from app.routers.finance import router as finance_router
 from app.routers.inventory import router as inventory_router
 from app.routers.listings import router as listings_router
 from app.routers.logistics import router as logistics_router
@@ -18,6 +19,7 @@ app.include_router(inventory_router)
 app.include_router(valuations_router)
 app.include_router(listings_router)
 app.include_router(logistics_router)
+app.include_router(finance_router)
 
 @app.get("/health/live", tags=["health"])
 def live():

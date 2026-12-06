@@ -320,3 +320,24 @@ class ProviderBooking(Base):
         default=lambda: datetime.now(UTC),
         nullable=False,
     )
+
+
+class FinancialEntry(Base):
+    __tablename__ = "financial_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    property_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("properties.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    entry_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    amount: Mapped[float] = mapped_column(Float, nullable=False)
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    reference_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    recorded_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
