@@ -1,0 +1,14 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    app_env: str = "development"
+    database_url: str = "postgresql+psycopg://movingon:movingon@localhost:5432/movingon"
+    redis_url: str = "redis://localhost:6379/0"
+    s3_endpoint_url: str | None = None
+    s3_bucket: str = "media"
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: str | None = None
+    aws_default_region: str = "us-east-1"
+
+settings = Settings()
