@@ -77,12 +77,12 @@ def test_e2e_estate_liquidation_lifecycle_and_isolation():
 
     # 3. Create Inventory Item
     item_res = client.post(
-        f"/properties/{property_id}/inventory",
+        f"/properties/{property_id}/rooms/{room_id}/items",
         json={
-            "room_id": room_id,
             "name": "Mid-Century Credenza",
             "category": "Furniture",
             "condition": "good",
+            "confidence_score": 0.9,
             "estimated_value": 450.0,
         },
         headers=owner_headers,
