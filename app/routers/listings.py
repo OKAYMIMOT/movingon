@@ -8,6 +8,7 @@ from app.db import get_db
 from app.models import MarketplaceListing, User
 from app.routers.properties import _require_property_member
 from app.routers.valuations import _require_item
+from app.worker import publish_listing_to_marketplace
 
 router = APIRouter(prefix="/properties/{property_id}", tags=["listings"])
 
@@ -98,6 +99,7 @@ def publish_listing(
     listing.status = "published"
     db.commit()
     db.refresh(listing)
+    publish_listing_to_marketplace.delay(listing.id)
 
     record_audit_log(
         db,

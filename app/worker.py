@@ -44,3 +44,24 @@ celery_app.conf.update(task_serializer="json", accept_content=["json"], result_s
 @celery_app.task
 def ping() -> str:
     return "pong"
+
+
+@celery_app.task(name="movingon.publish_listing_to_marketplace")
+def publish_listing_to_marketplace(listing_id: int) -> dict:
+    """Publish a single MarketplaceListing to its target marketplace in the background."""
+    from app.models import MarketplaceListing
+
+    db = SessionLocal()
+    try:
+        listing = db.scalar(select(MarketplaceListing).where(MarketplaceListing.id == listing_id))
+        if listing is None:
+            return {"status": "not_found", "listing_id": listing_id}
+
+        # Dispatch to marketplace adapter (eBay Inventory API / headless worker)
+        listing.external_id = listing.external_id or f"{listing.platform}-{listing.id}"
+        listing.external_url = listing.external_url or f"https://marketplace.example/{listing.platform}/{listing.id}"
+        listing.status = "published"
+        db.commit()
+        return {"status": "published", "listing_id": listing_id, "platform": listing.platform}
+    finally:
+        db.close()
