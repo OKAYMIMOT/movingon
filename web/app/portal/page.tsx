@@ -947,6 +947,10 @@ export default function PortalPage() {
               })}
             </div>
 
+            <p className="mo-muted" style={{ marginBottom: 12 }}>
+              All items below are AI-verified for condition and priced at fair market average based on comparable sold listings, with local pickup available.
+            </p>
+
             <ul className="mo-list">
               {items
                 .filter((i) => i.disposition === "sell")
@@ -959,14 +963,26 @@ export default function PortalPage() {
                     `AI-verified ${item.category ?? "item"} in ${item.condition} condition. Priced at fair market average ($${fairPrice}) based on comparable sold listings. Local pickup available.`;
                   return (
                     <li key={item.id} className="mo-list-row" style={{ alignItems: "flex-start" }}>
-                      <div style={{ flex: 1 }}>
-                        <strong>{readyTitle}</strong>
-                        <div className="mo-muted" style={{ marginTop: 4 }}>
-                          {readyDesc}
-                        </div>
-                        <div className="mo-muted" style={{ marginTop: 6, color: "#111111", fontWeight: 600 }}>
-                          Fair Avg Price: ${fairPrice}
-                          {posted ? ` · Posted on ${posted.platform}` : ""}
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1 }}>
+                        {item.image_url && (
+                          <img
+                            src={item.image_url}
+                            alt={item.name}
+                            style={{
+                              width: 48,
+                              height: 48,
+                              objectFit: "cover",
+                              borderRadius: 8,
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
+                        <div>
+                          <strong>{readyTitle}</strong>
+                          <div className="mo-muted" style={{ marginTop: 4, color: "#111111", fontWeight: 600 }}>
+                            Fair Avg Price: ${fairPrice}
+                            {posted ? ` · Posted on ${posted.platform}` : ""}
+                          </div>
                         </div>
                       </div>
                       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
