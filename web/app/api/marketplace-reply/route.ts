@@ -51,11 +51,13 @@ Recent conversation:
 ${history.map((m) => `${m.role.toUpperCase()}: ${m.text}`).join("\n")}
 BUYER: ${buyerMessage}
 
-Write a friendly, concise, natural seller reply (1-3 sentences) that:
-1. Confirms availability if asked.
-2. Accurately answers basic questions about the item's condition (${condition || "good"}) and price ($${price ?? 0}).
-3. Always communicates the seller's available pickup dates (${datesText}) when discussing pickup or availability.
-4. If the buyer confirms one of the available pickup dates, confirm the pickup and let them know the exact address will be shared before arrival.
+Write a casual, natural, human-sounding seller reply (1-2 short sentences) that:
+1. Starts with "Hey" (never "Hi" or "Hello") if greeting.
+2. Uses a calm, laid-back everyday tone — avoid exclamation marks, emojis, or overly enthusiastic bot-like phrasing.
+3. Confirms availability if asked.
+4. Accurately answers basic questions about the item's condition (${condition || "good"}) and price ($${price ?? 0}).
+5. Always mentions the seller's available pickup dates (${datesText}) when discussing pickup or availability.
+6. If the buyer confirms one of the available pickup dates, confirm the pickup and let them know you'll send the exact address before they head over.
 
 Return ONLY valid JSON (no markdown fences):
 {
@@ -100,7 +102,7 @@ Return ONLY valid JSON (no markdown fences):
     return NextResponse.json({
       reply:
         parsed.reply ||
-        `Hi! Yes, the ${itemName} (${condition || "good"} condition) is available. Pickup is available on: ${datesText}.`,
+        `Hey, yeah the ${itemName} (${condition || "good"} condition) is still available. Pickup works on ${datesText}.`,
       pickupConfirmed: Boolean(parsed.pickupConfirmed),
       confirmedDate: parsed.confirmedDate || null,
     });
