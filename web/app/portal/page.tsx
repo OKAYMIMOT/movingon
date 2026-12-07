@@ -62,6 +62,14 @@ export default function PortalPage() {
     "2026-12-10",
     "2026-12-12",
   ]);
+  const [dateTimes, setDateTimes] = useState<Record<string, string>>({
+    "2026-12-10": "2pm–5pm",
+    "2026-12-12": "10am–1pm",
+  });
+  function roundToNearest5(val?: number | null) {
+    if (!val || val <= 0) return 0;
+    return Math.max(5, Math.round(val / 5) * 5);
+  }
   const [providers, setProviders] = useState<ServiceProvider[]>([]);
   const [bookedProviderIds, setBookedProviderIds] = useState<number[]>([]);
   const [ordersPlaced, setOrdersPlaced] = useState(false);
@@ -97,8 +105,9 @@ export default function PortalPage() {
         body: JSON.stringify({
           itemName: activeItem.name,
           condition: activeItem.condition,
-          price: Math.round((activeItem.estimated_value ?? 100) * 0.92),
+          price: roundToNearest5(activeItem.estimated_value ?? 100),
           selectedDates,
+          dateTimes,
           propertyAddress: property?.address || "",
           buyerMessage: message,
           history: chatMessages,
@@ -956,11 +965,11 @@ export default function PortalPage() {
                 .filter((i) => i.disposition === "sell")
                 .map((item) => {
                   const posted = listings.find((l) => l.item_id === item.id);
-                  const fairPrice = item.estimated_value ?? 100;
+                  const fairPrice = roundToNearest5(item.estimated_value ?? 100);
                   const readyTitle = posted?.title ?? `${item.name} — ${item.condition} condition`;
                   const readyDesc =
                     posted?.description ??
-                    `AI-verified ${item.category ?? "item"} in ${item.condition} condition. Priced at fair market average ($${fairPrice}) based on comparable sold listings. Local pickup available.`;
+                    `AI-verified ${item.category ?? "item"} in ${item.condition} condition. Priced at fair market average (${fairPrice}$) based on comparable sold listings. Local pickup available.`;
                   return (
                     <li key={item.id} className="mo-list-row" style={{ alignItems: "flex-start" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1 }}>
@@ -980,7 +989,7 @@ export default function PortalPage() {
                         <div>
                           <strong>{readyTitle}</strong>
                           <div className="mo-muted" style={{ marginTop: 4, color: "#111111", fontWeight: 600 }}>
-                            Fair Avg Price: ${fairPrice}
+                            Fair Avg Price: {fairPrice}$
                             {posted ? ` · Posted on ${posted.platform}` : ""}
                           </div>
                         </div>
@@ -1059,6 +1068,38 @@ export default function PortalPage() {
                 );
               })}
             </div>
+            {selectedDates.length > 0 && (
+              <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+                <strong style={{ fontSize: 13 }}>Pickup Time Windows</strong>
+                {selectedDates.map((iso) => (
+                  <div
+                    key={iso}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                    }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>{iso}</span>
+                    <select
+                      className="mo-input"
+                      style={{ width: "auto", padding: "6px 10px", fontSize: 13 }}
+                      value={dateTimes[iso] || "12pm–3pm"}
+                      onChange={(e) =>
+                        setDateTimes((prev) => ({ ...prev, [iso]: e.target.value }))
+                      }
+                    >
+                      <option value="9am–12pm">Morning (9am–12pm)</option>
+                      <option value="12pm–3pm">Midday (12pm–3pm)</option>
+                      <option value="2pm–5pm">Afternoon (2pm–5pm)</option>
+                      <option value="5pm–8pm">Evening (5pm–8pm)</option>
+                      <option value="Anytime 9am–6pm">Anytime (9am–6pm)</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="mo-panel">

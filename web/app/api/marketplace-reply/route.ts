@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
       condition,
       price,
       selectedDates = [],
+      dateTimes = {},
       propertyAddress = "",
       buyerMessage,
       history = [],
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest) {
       condition?: string;
       price?: number;
       selectedDates?: string[];
+      dateTimes?: Record<string, string>;
       propertyAddress?: string;
       buyerMessage?: string;
       history?: Array<{ role: "buyer" | "seller"; text: string }>;
@@ -35,16 +37,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const roundedPrice =
+      price && price > 0 ? Math.max(5, Math.round(price / 5) * 5) : 0;
+
     const datesText =
       selectedDates.length > 0
-        ? selectedDates.join(", ")
+        ? selectedDates
+            .map((d) => (dateTimes[d] ? `${d} (${dateTimes[d]})` : d))
+            .join(", ")
         : "flexible upcoming dates";
 
     const prompt = `You are an automated seller assistant on Facebook Marketplace / eBay / Craigslist for MovingOn.
 Item: "${itemName}"
 Condition: "${condition || "good"}"
-Price: $${price ?? 0}
-Seller's ONLY available pickup dates: ${datesText}
+Price: ${roundedPrice}$
+Seller's ONLY available pickup dates and times: ${datesText}
 Pickup area: ${propertyAddress || "local pickup"}
 
 Recent conversation:
@@ -54,16 +61,16 @@ BUYER: ${buyerMessage}
 Write a casual, natural, human-sounding seller reply (1-2 short sentences) that:
 1. Starts with "Hey" (never "Hi" or "Hello") if greeting.
 2. Uses a calm, laid-back everyday tone — avoid exclamation marks, emojis, or overly enthusiastic bot-like phrasing.
-3. Confirms availability if asked.
-4. Accurately answers basic questions about the item's condition (${condition || "good"}) and price ($${price ?? 0}).
-5. Always mentions the seller's available pickup dates (${datesText}) when discussing pickup or availability.
-6. If the buyer confirms one of the available pickup dates, confirm the pickup and let them know you'll send the exact address before they head over.
+3. Never spell out the word "dollars" — always write prices like ${roundedPrice}$ (number followed by $).
+4. Confirms availability if asked and answers basic questions about the item's condition (${condition || "good"}) and price (${roundedPrice}$).
+5. Always mentions the seller's available pickup dates and time windows (${datesText}) when discussing pickup or availability.
+6. If the buyer confirms one of the available pickup dates/times, confirm the pickup and let them know you'll send the exact address before they head over.
 
 Return ONLY valid JSON (no markdown fences):
 {
   "reply": "your seller reply text",
   "pickupConfirmed": true or false,
-  "confirmedDate": "YYYY-MM-DD or null"
+  "confirmedDate": "YYYY-MM-DD (time window) or null"
 }`;
 
     const response = await fetch(
