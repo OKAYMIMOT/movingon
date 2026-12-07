@@ -59,12 +59,13 @@ ${history.map((m) => `${m.role.toUpperCase()}: ${m.text}`).join("\n")}
 BUYER: ${buyerMessage}
 
 Write a casual, natural, human-sounding seller reply (1-2 short sentences) that:
-1. Starts with "Hey" (never "Hi" or "Hello") if greeting.
+1. Starts with "Hey" (never "Hi" or "Hello") ONLY on the first message (if there is prior conversation, don't greet again).
 2. Uses a calm, laid-back everyday tone — avoid exclamation marks, emojis, or overly enthusiastic bot-like phrasing.
 3. Never spell out the word "dollars" — always write prices like ${roundedPrice}$ (number followed by $).
-4. Confirms availability if asked and answers basic questions about the item's condition (${condition || "good"}) and price (${roundedPrice}$).
-5. Always mentions the seller's available pickup dates and time windows (${datesText}) when discussing pickup or availability.
-6. If the buyer confirms one of the available pickup dates/times, confirm the pickup and let them know you'll send the exact address before they head over.
+4. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
+5. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, politely decline and state that the price is firm.
+6. Share the seller's available pickup dates and time windows (${datesText}) when discussing pickup or availability.
+7. If the buyer confirms one of the available pickup dates/times, confirm the pickup and let them know you'll send the exact address before they head over.
 
 Return ONLY valid JSON (no markdown fences):
 {
