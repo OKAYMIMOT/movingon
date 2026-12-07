@@ -7,6 +7,7 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 # MovingOn Log
 
 ## 2026-12-06
+- **Offline Test Fix** (`c48a666`): Stubbed `publish_listing_to_marketplace.delay` in `tests/test_listings.py` so all 17 backend `pytest` tests pass offline without a live Redis server.
 - **PR #30** (`feat/web-guided-portal-and-publisher`): Redesigned `web/app/portal/page.tsx` into a black/white/gray 3-step guided flow (onboarding, camera permission modal, live rear-camera scan, disposition selector, marketplace connections, full-width calendar, 10-mile junk removal) and wired `publish_listing_to_marketplace` Celery task in `app/worker.py` + `app/routers/listings.py`.
 - **PR #29** (`feat/web-admin-portal`): Added Admin Overview & Audit Logs UI at `web/app/admin/page.tsx` (`/admin`).
 - **PR #28** (`feat/web-logistics-providers`): Added Logistics & Service Providers UI (`listInquiries`, `listPickups`, `listProviders`, `listBookings`, `createBooking`) to `web/lib/api.ts` and `web/app/portal/page.tsx`.
