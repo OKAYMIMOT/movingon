@@ -5,6 +5,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
 from app.main import app
+from app.routers import listings as listings_router
 
 engine = create_engine(
     "sqlite://",
@@ -44,7 +45,12 @@ def _register_and_login(email: str, full_name: str) -> str:
     return res.json()["access_token"]
 
 
-def test_marketplace_listing_safeguards_and_publish():
+def test_marketplace_listing_safeguards_and_publish(monkeypatch):
+    monkeypatch.setattr(
+        listings_router.publish_listing_to_marketplace,
+        "delay",
+        lambda *_args, **_kwargs: None,
+    )
     owner_token = _register_and_login("owner@example.com", "Owner")
     stranger_token = _register_and_login("stranger@example.com", "Stranger")
 
