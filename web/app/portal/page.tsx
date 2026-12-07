@@ -40,9 +40,17 @@ export default function PortalPage() {
   // Camera & live detection state
   const [showCameraModal, setShowCameraModal] = useState(true);
   const [cameraActive, setCameraActive] = useState(false);
+  const [hasScannedOnce, setHasScannedOnce] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [items, setItems] = useState<Array<InventoryItem & { image_url?: string }>>([]);
+  const [scanStatus, setScanStatus] = useState<string | null>(null);
+  const itemsRef = useRef<Array<InventoryItem & { image_url?: string }>>([]);
+  const scanInFlightRef = useRef(false);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   // Listings, dates & junk removal state
   const [listings, setListings] = useState<MarketplaceListing[]>([]);
@@ -58,29 +66,231 @@ export default function PortalPage() {
   const [bookedProviderIds, setBookedProviderIds] = useState<number[]>([]);
   const [ordersPlaced, setOrdersPlaced] = useState(false);
   const [copiedItemId, setCopiedItemId] = useState<number | null>(null);
+  const [chatItemId, setChatItemId] = useState<number | null>(null);
+  const [buyerInput, setBuyerInput] = useState("");
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatMessages, setChatMessages] = useState<
+    Array<{ role: "buyer" | "seller"; text: string }>
+  >([]);
+  const [confirmedPickupDate, setConfirmedPickupDate] = useState<string | null>(
+    null
+  );
+
+  async function handleSendBuyerInquiry(customText?: string) {
+    const sellList = items.filter((i) => i.disposition === "sell");
+    const activeItem =
+      sellList.find((i) => i.id === chatItemId) || sellList[0];
+    const message = (customText ?? buyerInput).trim();
+    if (!activeItem || !message || chatLoading) return;
+
+    const nextHistory = [
+      ...chatMessages,
+      { role: "buyer" as const, text: message },
+    ];
+    setChatMessages(nextHistory);
+    setBuyerInput("");
+    setChatLoading(true);
+    try {
+      const res = await fetch("/api/marketplace-reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itemName: activeItem.name,
+          condition: activeItem.condition,
+          price: Math.round((activeItem.estimated_value ?? 100) * 0.92),
+          selectedDates,
+          propertyAddress: property?.address || "",
+          buyerMessage: message,
+          history: chatMessages,
+        }),
+      });
+      const data = (await res.json()) as {
+        reply?: string;
+        pickupConfirmed?: boolean;
+        confirmedDate?: string | null;
+        error?: string;
+      };
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          role: "seller",
+          text:
+            data.reply ||
+            data.error ||
+            "Sorry, auto-responder could not reply right now.",
+        },
+      ]);
+      if (data.pickupConfirmed) {
+        setConfirmedPickupDate(data.confirmedDate || selectedDates[0] || "Confirmed");
+      }
+    } catch {
+      setChatMessages((prev) => [
+        ...prev,
+        { role: "seller", text: "Network error reaching auto-responder." },
+      ]);
+    } finally {
+      setChatLoading(false);
+    }
+  }
 
   // Start rear camera when allowed
   async function handleAllowCamera() {
     setShowCameraModal(false);
     setCameraError(null);
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError(
+        "Camera requires HTTPS on mobile browsers. Open this page over https:// — simulating live AI scan."
+      );
+      setCameraActive(true);
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
         audio: false,
       });
       setCameraActive(true);
+      setHasScannedOnce(true);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
       }
-    } catch {
-      setCameraError("Camera preview unavailable on this device — simulating live AI scan.");
+    } catch (err) {
+      const reason =
+        err instanceof Error ? err.message : "Camera permission denied or unavailable";
+      setCameraError(
+        `Camera preview unavailable (${reason}) — simulating live AI scan.`
+      );
       setCameraActive(true);
     }
   }
 
-  // Simulate instant AI object detection while camera is active
+  function cropItemFromCanvas(
+    sourceCanvas: HTMLCanvasElement,
+    box?: number[]
+  ): string {
+    if (
+      !Array.isArray(box) ||
+      box.length !== 4 ||
+      box.some((n) => typeof n !== "number" || Number.isNaN(n))
+    ) {
+      return sourceCanvas.toDataURL("image/jpeg", 0.82);
+    }
+    const [ymin, xmin, ymax, xmax] = box;
+    const w = sourceCanvas.width;
+    const h = sourceCanvas.height;
+    const padX = (xmax - xmin) * 0.08;
+    const padY = (ymax - ymin) * 0.08;
+    const sx = Math.max(0, Math.round(((xmin - padX) / 1000) * w));
+    const sy = Math.max(0, Math.round(((ymin - padY) / 1000) * h));
+    const ex = Math.min(w, Math.round(((xmax + padX) / 1000) * w));
+    const ey = Math.min(h, Math.round(((ymax + padY) / 1000) * h));
+    const cw = Math.max(32, ex - sx);
+    const ch = Math.max(32, ey - sy);
+
+    const cropCanvas = document.createElement("canvas");
+    cropCanvas.width = cw;
+    cropCanvas.height = ch;
+    const cctx = cropCanvas.getContext("2d");
+    if (!cctx) return sourceCanvas.toDataURL("image/jpeg", 0.82);
+    cctx.drawImage(sourceCanvas, sx, sy, cw, ch, 0, 0, cw, ch);
+    return cropCanvas.toDataURL("image/jpeg", 0.85);
+  }
+
+  async function scanCurrentFrame() {
+    const video = videoRef.current;
+    if (!video?.srcObject || video.videoWidth === 0) return;
+    if (scanInFlightRef.current) return;
+    scanInFlightRef.current = true;
+    setScanStatus("Scanning frame...");
+    try {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 1024 / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
+
+      const res = await fetch("/api/identify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64,
+          existingNames: itemsRef.current.map((i) => i.name),
+        }),
+      });
+      const data = (await res.json()) as {
+        items?: Array<
+          Omit<InventoryItem, "id" | "property_id" | "room_id"> & {
+            box_2d?: number[];
+          }
+        >;
+        error?: string;
+      };
+      if (!res.ok) {
+        setScanStatus(`AI error: ${data.error || res.status}`);
+        return;
+      }
+      const found = data.items ?? [];
+      if (found.length === 0) {
+        setScanStatus("No new items in frame");
+        return;
+      }
+
+      let addedCount = 0;
+      setItems((prev) => {
+        const nextItems = [...prev];
+        for (const detected of found) {
+          if (!detected?.name) continue;
+          if (
+            nextItems.some(
+              (p) => p.name.toLowerCase() === detected.name.toLowerCase()
+            )
+          ) {
+            continue;
+          }
+          const validDisposition =
+            detected.disposition === "sell" ||
+            detected.disposition === "keep" ||
+            detected.disposition === "remove"
+              ? detected.disposition
+              : "sell";
+          const croppedPhoto = cropItemFromCanvas(canvas, detected.box_2d);
+          addedCount += 1;
+          nextItems.push({
+            name: detected.name,
+            category: detected.category || "General",
+            condition: detected.condition || "good",
+            confidence_score: detected.confidence_score ?? 0.85,
+            requires_human_review: false,
+            estimated_value: Math.round(Number(detected.estimated_value) || 0),
+            disposition: validDisposition,
+            image_url: croppedPhoto,
+            id: nextItems.length + 1,
+            property_id: property?.id ?? 1,
+            room_id: 1,
+          });
+        }
+        return nextItems;
+      });
+      setScanStatus(
+        addedCount > 0 ? `Added ${addedCount} item${addedCount > 1 ? "s" : ""}` : "Already in list"
+      );
+    } catch (err) {
+      setScanStatus(
+        `Scan failed: ${err instanceof Error ? err.message : "Network error"}`
+      );
+    } finally {
+      scanInFlightRef.current = false;
+    }
+  }
+
+  // Live AI object detection while camera is active (falls back to simulation if no camera)
   useEffect(() => {
     if (!cameraActive || step !== "camera") return;
+    let cancelled = false;
     const detectedPool: Omit<InventoryItem, "id" | "property_id" | "room_id">[] = [
       {
         name: "Mid-Century Walnut Credenza",
@@ -122,6 +332,13 @@ export default function PortalPage() {
 
     let idx = 0;
     const timer = setInterval(() => {
+      if (cancelled) return;
+      const video = videoRef.current;
+      const hasLiveStream = Boolean(video?.srcObject && video.videoWidth > 0);
+      if (hasLiveStream) {
+        void scanCurrentFrame();
+        return;
+      }
       if (idx >= detectedPool.length) {
         clearInterval(timer);
         return;
@@ -140,9 +357,12 @@ export default function PortalPage() {
           },
         ];
       });
-    }, 1100);
+    }, 2000);
 
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [cameraActive, step, property]);
 
   function stopCamera() {
@@ -528,6 +748,9 @@ export default function PortalPage() {
               <span className="mo-badge">
                 {cameraActive ? "AI SCANNING LIVE" : "CAMERA STANDBY"}
               </span>
+              {scanStatus && !cameraError && (
+                <span className="mo-cam-note">{scanStatus}</span>
+              )}
               {cameraError && <span className="mo-cam-note">{cameraError}</span>}
             </div>
           </div>
@@ -535,15 +758,33 @@ export default function PortalPage() {
           <div className="mo-panel">
             <div className="mo-panel-head">
               <h2 className="mo-h2">Detected Items ({items.length})</h2>
-              <button
-                className="mo-btn mo-btn-primary"
-                onClick={() => {
-                  stopCamera();
-                  setStep("review");
-                }}
-              >
-                Done with Video
-              </button>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <button
+                  className="mo-btn"
+                  onClick={() => {
+                    if (cameraActive) {
+                      stopCamera();
+                    } else {
+                      void handleAllowCamera();
+                    }
+                  }}
+                >
+                  {cameraActive
+                    ? "Stop"
+                    : hasScannedOnce
+                      ? "Resume"
+                      : "Begin Scan"}
+                </button>
+                <button
+                  className="mo-btn mo-btn-primary"
+                  onClick={() => {
+                    stopCamera();
+                    setStep("review");
+                  }}
+                >
+                  Done
+                </button>
+              </div>
             </div>
 
             {items.length === 0 ? (
@@ -552,10 +793,25 @@ export default function PortalPage() {
               <ul className="mo-list">
                 {items.map((item) => (
                   <li key={item.id} className="mo-list-row">
-                    <div>
-                      <strong>{item.name}</strong>
-                      <div className="mo-muted">
-                        {item.category} · Est. ${item.estimated_value ?? 0}
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      {item.image_url && (
+                        <img
+                          src={item.image_url}
+                          alt={item.name}
+                          style={{
+                            width: 48,
+                            height: 48,
+                            objectFit: "cover",
+                            borderRadius: 8,
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <div>
+                        <strong>{item.name}</strong>
+                        <div className="mo-muted">
+                          {item.category} · Est. ${item.estimated_value ?? 0}
+                        </div>
                       </div>
                     </div>
                     <span className="mo-tag">{Math.round(item.confidence_score * 100)}%</span>
@@ -576,18 +832,39 @@ export default function PortalPage() {
                 <h2 className="mo-h2">Review Detected Items</h2>
                 <p className="mo-muted">Choose what gets sold, kept by you, or left for junk pickup.</p>
               </div>
-              <button className="mo-btn mo-btn-primary" onClick={() => setStep("schedule")}>
-                Continue to Orders &amp; Dates
+              <button
+                className="mo-btn mo-btn-secondary"
+                onClick={() => {
+                  setStep("camera");
+                  void handleAllowCamera();
+                }}
+              >
+                Resume Scanning
               </button>
             </div>
 
             <ul className="mo-list">
               {items.map((item) => (
                 <li key={item.id} className="mo-list-row">
-                  <div>
-                    <strong>{item.name}</strong>
-                    <div className="mo-muted">
-                      {item.category} · Est. ${item.estimated_value ?? 0}
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    {item.image_url && (
+                      <img
+                        src={item.image_url}
+                        alt={item.name}
+                        style={{
+                          width: 48,
+                          height: 48,
+                          objectFit: "cover",
+                          borderRadius: 8,
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <div>
+                      <strong>{item.name}</strong>
+                      <div className="mo-muted">
+                        {item.category} · Est. ${item.estimated_value ?? 0}
+                      </div>
                     </div>
                   </div>
                   <div className="mo-seg">
@@ -605,6 +882,16 @@ export default function PortalPage() {
                 </li>
               ))}
             </ul>
+
+            <div style={{ marginTop: 16 }}>
+              <button
+                className="mo-btn mo-btn-primary"
+                style={{ width: "100%" }}
+                onClick={() => setStep("schedule")}
+              >
+                Continue to Orders &amp; Dates
+              </button>
+            </div>
           </div>
         </main>
       )}
@@ -686,19 +973,31 @@ export default function PortalPage() {
                         <span className="mo-tag">
                           {posted ? posted.status : "Ready to post"}
                         </span>
-                        <button
-                          type="button"
-                          className="mo-btn mo-btn-secondary"
-                          style={{ padding: "6px 10px", fontSize: 12 }}
-                          onClick={async () => {
-                            const text = `${readyTitle}\nPrice: $${fairPrice}\n\n${readyDesc}`;
-                            await navigator.clipboard?.writeText(text).catch(() => {});
-                            setCopiedItemId(item.id);
-                            window.open("https://www.facebook.com/marketplace/create/item", "_blank", "noopener,noreferrer");
-                          }}
-                        >
-                          {copiedItemId === item.id ? "Copied! Paste to Post" : "Copy & Open Post"}
-                        </button>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          {item.image_url && (
+                            <a
+                              href={item.image_url}
+                              download={`${item.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.jpg`}
+                              className="mo-btn mo-btn-secondary"
+                              style={{ padding: "6px 10px", fontSize: 12, textDecoration: "none" }}
+                            >
+                              Save Photo
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            className="mo-btn mo-btn-secondary"
+                            style={{ padding: "6px 10px", fontSize: 12 }}
+                            onClick={async () => {
+                              const text = `${readyTitle}\nPrice: $${fairPrice}\n\n${readyDesc}`;
+                              await navigator.clipboard?.writeText(text).catch(() => {});
+                              setCopiedItemId(item.id);
+                              window.open("https://www.facebook.com/marketplace/create/item", "_blank", "noopener,noreferrer");
+                            }}
+                          >
+                            {copiedItemId === item.id ? "Opened" : "Open Post"}
+                          </button>
+                        </div>
                       </div>
                     </li>
                   );
@@ -752,22 +1051,7 @@ export default function PortalPage() {
               Showing providers within 10 miles of <strong>{property?.address || "your property"}</strong> ·{" "}
               {items.filter((i) => i.disposition === "remove").length} items marked for junk pickup.
             </p>
-            {items.filter((i) => i.disposition === "remove").length > 0 && (
-              <ul className="mo-list" style={{ marginBottom: 14 }}>
-                {items
-                  .filter((i) => i.disposition === "remove")
-                  .map((item) => (
-                    <li key={item.id} className="mo-list-row">
-                      <div>
-                        <strong>{item.name}</strong>
-                        <div className="mo-muted">{item.category} · Junk Pickup</div>
-                      </div>
-                      <span className="mo-tag">Queued</span>
-                    </li>
-                  ))}
-              </ul>
-            )}
-            <ul className="mo-list">
+            <ul className="mo-list" style={{ marginBottom: 14 }}>
               {providers.map((p, idx) => {
                 const booked = bookedProviderIds.includes(p.id);
                 const distance = idx === 0 ? "3.2 mi" : "6.8 mi";
@@ -796,6 +1080,125 @@ export default function PortalPage() {
                 );
               })}
             </ul>
+            {items.filter((i) => i.disposition === "remove").length > 0 && (
+              <ul className="mo-list">
+                {items
+                  .filter((i) => i.disposition === "remove")
+                  .map((item) => (
+                    <li key={item.id} className="mo-list-row">
+                      <div>
+                        <strong>{item.name}</strong>
+                        <div className="mo-muted">{item.category} · Junk Pickup</div>
+                      </div>
+                      <span className="mo-tag">Queued</span>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="mo-panel">
+            <div className="mo-panel-head">
+              <div>
+                <h2 className="mo-h2">4. AI Marketplace Auto-Responder</h2>
+                <p className="mo-muted">
+                  Automatically replies to buyer inquiries with item condition, availability, and your selected pickup dates ({selectedDates.join(", ") || "none selected"}).
+                </p>
+              </div>
+              {confirmedPickupDate && (
+                <span className="mo-tag">Pickup Confirmed: {confirmedPickupDate}</span>
+              )}
+            </div>
+
+            {items.filter((i) => i.disposition === "sell").length === 0 ? (
+              <p className="mo-muted">Mark at least one item as &ldquo;Sell&rdquo; to test buyer auto-replies.</p>
+            ) : (
+              <div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                  {items
+                    .filter((i) => i.disposition === "sell")
+                    .map((item, idx) => {
+                      const active = (chatItemId ?? items.filter((x) => x.disposition === "sell")[0]?.id) === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`mo-btn ${active ? "mo-btn-primary" : "mo-btn-secondary"}`}
+                          style={{ padding: "6px 10px", fontSize: 12 }}
+                          onClick={() => {
+                            setChatItemId(item.id);
+                            setChatMessages([]);
+                            setConfirmedPickupDate(null);
+                          }}
+                        >
+                          {idx === 0 && chatItemId === null ? item.name : item.name}
+                        </button>
+                      );
+                    })}
+                </div>
+
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+                  {[
+                    "Hi, is this still available? What condition is it in?",
+                    "When can I come pick it up?",
+                    `Great, I can pick up on ${selectedDates[0] || "your first available date"}!`,
+                  ].map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      className="mo-btn mo-btn-secondary"
+                      style={{ padding: "5px 8px", fontSize: 11 }}
+                      onClick={() => void handleSendBuyerInquiry(sample)}
+                      disabled={chatLoading}
+                    >
+                      Test: &ldquo;{sample}&rdquo;
+                    </button>
+                  ))}
+                </div>
+
+                {chatMessages.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
+                    {chatMessages.map((m, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          alignSelf: m.role === "buyer" ? "flex-start" : "flex-end",
+                          background: m.role === "buyer" ? "#f3f4f6" : "#111111",
+                          color: m.role === "buyer" ? "#111111" : "#ffffff",
+                          padding: "8px 12px",
+                          borderRadius: 12,
+                          maxWidth: "85%",
+                          fontSize: 13,
+                        }}
+                      >
+                        <strong>{m.role === "buyer" ? "Buyer" : "AI Seller"}:</strong> {m.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    className="mo-input"
+                    style={{ flex: 1 }}
+                    placeholder="Type a buyer question..."
+                    value={buyerInput}
+                    onChange={(e) => setBuyerInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void handleSendBuyerInquiry();
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mo-btn mo-btn-primary"
+                    onClick={() => void handleSendBuyerInquiry()}
+                    disabled={chatLoading || !buyerInput.trim()}
+                  >
+                    {chatLoading ? "..." : "Send"}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </main>
       )}
