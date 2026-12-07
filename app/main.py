@@ -3,7 +3,9 @@ from fastapi import FastAPI
 from app.config import settings
 from app.routers.admin import router as admin_router
 from app.routers.auth import router as auth_router
+from app.routers.billing import router as billing_router
 from app.routers.finance import router as finance_router
+from app.routers.governance import router as governance_router
 from app.routers.inventory import router as inventory_router
 from app.routers.listings import router as listings_router
 from app.routers.logistics import router as logistics_router
@@ -14,8 +16,17 @@ from app.routers.valuations import router as valuations_router
 from app.routers.videos import router as videos_router
 from app.storage import storage_status
 
+if settings.sentry_dsn:
+    try:
+        import sentry_sdk
+
+        sentry_sdk.init(dsn=settings.sentry_dsn, environment=settings.app_env)
+    except ImportError:
+        pass
+
 app = FastAPI(title="MovingOn API", version="0.1.0")
 app.include_router(auth_router)
+app.include_router(billing_router)
 app.include_router(properties_router)
 app.include_router(videos_router)
 app.include_router(inventory_router)
@@ -23,6 +34,7 @@ app.include_router(valuations_router)
 app.include_router(listings_router)
 app.include_router(logistics_router)
 app.include_router(finance_router)
+app.include_router(governance_router)
 app.include_router(admin_router)
 app.include_router(pilot_router)
 app.include_router(partners_router)

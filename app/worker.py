@@ -58,9 +58,17 @@ def publish_listing_to_marketplace(listing_id: int) -> dict:
         if listing is None:
             return {"status": "not_found", "listing_id": listing_id}
 
-        # Dispatch to marketplace adapter (eBay Inventory API / headless worker)
-        listing.external_id = listing.external_id or f"{listing.platform}-{listing.id}"
-        listing.external_url = listing.external_url or f"https://marketplace.example/{listing.platform}/{listing.id}"
+        from app.services.marketplace import publish_to_marketplace
+
+        result = publish_to_marketplace(
+            platform=listing.platform,
+            listing_id=listing.id,
+            title=listing.title,
+            description=listing.description or "",
+            price=float(listing.price or 0.0),
+        )
+        listing.external_id = listing.external_id or result["external_id"]
+        listing.external_url = listing.external_url or result["external_url"]
         listing.status = "published"
         db.commit()
         return {"status": "published", "listing_id": listing_id, "platform": listing.platform}

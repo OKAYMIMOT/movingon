@@ -14,5 +14,11 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-secret-change-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60
+    stripe_secret_key: str | None = None
+    stripe_webhook_secret: str | None = None
+    stripe_flat_fee_cents: int = 49900
+    ebay_oauth_token: str | None = None
+    meta_graph_token: str | None = None
+    sentry_dsn: str | None = None
 
 settings = Settings()
