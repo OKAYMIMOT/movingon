@@ -6,6 +6,17 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-07 - Session Wrap-up
+* **Accomplished**:
+  - **Mobile HTTPS Camera Fix & Live AI Scanning (`bb11995`)**: Diagnosed mobile `getUserMedia` HTTP restriction, added `window.isSecureContext` diagnostics, launched Cloudflare Quick Tunnel (`cloudflared`), and built `POST /api/identify` (`gemini-3.5-flash-lite`) with normalized `box_2d` bounding-box cropping (`1024px` canvas) and per-item cropped thumbnails across Steps 1–3 + **Save Photo** download on Step 3.
+  - **Mobile UX Polish (`bb11995`, `17029a2`)**: Unified Step 1 scan controls into a single `Begin Scan` → `Stop` → `Resume` → `Stop` toggle + `Done` button with 2-second scan interval; moved `Continue to Orders & Dates` to the bottom of Step 2; moved Local Junk Removal providers above selected junk items; renamed `Copy & Open Post` to `Open Post`; consolidated the repeated Step 3 pricing description into a single header note; added `suppressHydrationWarning` in `web/app/layout.tsx` to silence Chrome on iOS hydration warnings.
+  - **AI Marketplace Auto-Responder & Pickup Windows (`422a58b`, `0ef271e`, `93d8405`)**: Built `POST /api/marketplace-reply` with per-date Pickup Time Windows under the Step 3 calendar, nearest-$5 price rounding (`35$`, never spelling out "dollars"), casual human tone (`Hey`, no exclamation marks), non-repetitive price/condition handling, and firm-pricing enforcement.
+* **Current State**: `main` (`93d8405`) is pushed and live on `http://localhost:3001` via Cloudflare HTTPS tunnel (`GEMINI_API_KEY` loaded from untracked `web/.env.local`).
+* **Next Steps**:
+  1. Persist cropped item photos to object storage (S3 / Supabase Storage) and link `image_url` to backend `InventoryItem` records.
+  2. Add a **Confirmed Pickups** card + SMS/Push notification trigger when `pickupConfirmed: true` in `/api/marketplace-reply`.
+  3. Continue mobile stress-testing across lighting conditions and multi-item rooms.
+
 ## 2026-12-06
 - **Offline Test Fix** (`c48a666`): Stubbed `publish_listing_to_marketplace.delay` in `tests/test_listings.py` so all 17 backend `pytest` tests pass offline without a live Redis server.
 - **PR #30** (`feat/web-guided-portal-and-publisher`): Redesigned `web/app/portal/page.tsx` into a black/white/gray 3-step guided flow (onboarding, camera permission modal, live rear-camera scan, disposition selector, marketplace connections, full-width calendar, 10-mile junk removal) and wired `publish_listing_to_marketplace` Celery task in `app/worker.py` + `app/routers/listings.py`.
