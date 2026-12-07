@@ -14,6 +14,7 @@ from app.routers.pilot import router as pilot_router
 from app.routers.properties import router as properties_router
 from app.routers.valuations import router as valuations_router
 from app.routers.videos import router as videos_router
+from app.routers.workflow import router as workflow_router
 from app.storage import storage_status
 
 if settings.sentry_dsn:
@@ -38,6 +39,7 @@ app.include_router(governance_router)
 app.include_router(admin_router)
 app.include_router(pilot_router)
 app.include_router(partners_router)
+app.include_router(workflow_router)
 
 @app.get("/health/live", tags=["health"])
 def live():
