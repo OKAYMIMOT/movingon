@@ -14,6 +14,8 @@ class DetectedObject:
     condition: str
     confidence_score: float
     estimated_value: float | None
+    model_number: str | None = None
+    clarification_question: str | None = None
 
     @property
     def requires_human_review(self) -> bool:
@@ -61,9 +63,12 @@ def analyze_frames_with_ai(frames: list[bytes]) -> list[DetectedObject]:
             {
                 "text": (
                     "Identify distinct household items (furniture, clothing, electronics, "
-                    "decor, misc) in these estate walkthrough frames. Return a JSON array "
+                    "decor, misc) in these estate walkthrough frames. Perform close-up OCR on "
+                    "any visible brand labels, maker's marks, or model/serial tags. Return a JSON array "
                     "of objects with keys: name, category, brand (string or null), "
-                    "condition (new|good|fair|poor), confidence_score (0-1), estimated_value (number)."
+                    "model_number (string or null), condition (new|good|fair|poor), "
+                    "confidence_score (0-1), estimated_value (number), and "
+                    "clarification_question (short question for the family if confidence < 0.75, else null)."
                 )
             }
         ]
