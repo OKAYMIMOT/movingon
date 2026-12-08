@@ -901,19 +901,19 @@ export default function PortalPage() {
     }
 
     const aiCanvas = document.createElement("canvas");
-    const scale = Math.min(1, 448 / hiResCanvas.width);
+    const scale = Math.min(1, 384 / hiResCanvas.width);
     aiCanvas.width = Math.round(hiResCanvas.width * scale);
     aiCanvas.height = Math.round(hiResCanvas.height * scale);
     const aiCtx = aiCanvas.getContext("2d");
     if (!aiCtx) return;
     aiCtx.drawImage(hiResCanvas, 0, 0, aiCanvas.width, aiCanvas.height);
-    const aiImageBase64 = aiCanvas.toDataURL("image/jpeg", 0.6);
+    const aiImageBase64 = aiCanvas.toDataURL("image/jpeg", 0.55);
 
     frameQueueRef.current.push({ hiResCanvas, aiImageBase64, sharpness });
     setScanPhase("identifying");
+    setShutterFlash(true);
+    window.setTimeout(() => setShutterFlash(false), isManual ? 140 : 80);
     if (isManual) {
-      setShutterFlash(true);
-      window.setTimeout(() => setShutterFlash(false), 140);
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         navigator.vibrate(20);
       }
@@ -1188,7 +1188,7 @@ export default function PortalPage() {
           },
         ];
       });
-    }, 1100);
+    }, 900);
 
     return () => {
       cancelled = true;
@@ -1579,15 +1579,16 @@ export default function PortalPage() {
           <div className="mo-camera-box">
             <video ref={videoRef} autoPlay playsInline muted className="mo-video" />
 
-            {/* Subtle white shutter flash on manual snap */}
+            {/* Subtle white shutter pulse on capture */}
             {shutterFlash && (
               <div
                 style={{
                   position: "absolute",
                   inset: 0,
-                  background: "rgba(255,255,255,0.35)",
+                  background: "rgba(255,255,255,0.14)",
                   pointerEvents: "none",
                   zIndex: 24,
+                  transition: "opacity 0.1s ease",
                 }}
               />
             )}
@@ -1666,48 +1667,6 @@ export default function PortalPage() {
                 ))}
               </div>
             )}
-
-            {/* Confirmed Calm White AI Item Bounding Boxes */}
-            {cameraActive &&
-              scanBoxes.map((sb) => {
-                const [ymin, xmin, ymax, xmax] = sb.box;
-                return (
-                  <div
-                    key={sb.id}
-                    style={{
-                      position: "absolute",
-                      top: `${ymin / 10}%`,
-                      left: `${xmin / 10}%`,
-                      width: `${Math.max(10, (xmax - xmin) / 10)}%`,
-                      height: `${Math.max(10, (ymax - ymin) / 10)}%`,
-                      border: "2px solid rgba(255,255,255,0.95)",
-                      borderRadius: 12,
-                      boxShadow: "0 0 16px rgba(255,255,255,0.45)",
-                      pointerEvents: "none",
-                      zIndex: 15,
-                      transition: "all 0.16s cubic-bezier(0.22, 1, 0.36, 1)",
-                    }}
-                  >
-                    <span
-                      style={{
-                        position: "absolute",
-                        top: -26,
-                        left: 0,
-                        background: "rgba(255,255,255,0.94)",
-                        color: "#111827",
-                        fontSize: 11,
-                        fontWeight: 600,
-                        padding: "3px 9px",
-                        borderRadius: 999,
-                        boxShadow: "0 2px 8px rgba(0,0,0,0.18)",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {sb.label}
-                    </span>
-                  </div>
-                );
-              })}
 
             {/* Top Frosted White Status Pill */}
             <div
