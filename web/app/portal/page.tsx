@@ -334,14 +334,16 @@ export default function PortalPage() {
   }
 
   const studioProcessedIdsRef = useRef<Set<number>>(new Set());
+  const deletedIdsRef = useRef<Set<number>>(new Set());
 
   async function ensureStudioBackdrop(item: InventoryItem): Promise<string | undefined> {
-    if (!item.image_url) return item.image_url;
+    if (!item.image_url || deletedIdsRef.current.has(item.id)) return item.image_url;
     if (studioProcessedIdsRef.current.has(item.id)) return item.image_url;
     studioProcessedIdsRef.current.add(item.id);
 
     setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "polishing_photo" }));
     const studioImage = await removeBackgroundAndComposite(item.image_url);
+    if (deletedIdsRef.current.has(item.id)) return undefined;
     if (studioImage) {
       setOriginalPhotos((prev) =>
         prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
@@ -362,16 +364,27 @@ export default function PortalPage() {
   // Automatically remove backgrounds & apply contrasting studio backdrops on Step 2 (Review)
   useEffect(() => {
     if (step !== "review") return;
+    let cancelled = false;
     const toStudio = items.filter(
-      (i) => i.image_url && !studioProcessedIdsRef.current.has(i.id)
+      (i) =>
+        i.image_url &&
+        !studioProcessedIdsRef.current.has(i.id) &&
+        !deletedIdsRef.current.has(i.id)
     );
     if (toStudio.length === 0) return;
 
     (async () => {
       for (const item of toStudio) {
+        if (cancelled || deletedIdsRef.current.has(item.id)) continue;
+        // Yield briefly to the UI thread so delete / tap events always respond instantly
+        await new Promise((r) => setTimeout(r, 80));
+        if (cancelled || deletedIdsRef.current.has(item.id)) continue;
         await ensureStudioBackdrop(item);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, items.length]);
 
@@ -709,7 +722,12 @@ export default function PortalPage() {
   }
 
   function handleDeleteItem(itemId: number) {
-    setItems((prev) => prev.filter((it) => it.id !== itemId));
+    deletedIdsRef.current.add(itemId);
+    setItems((prev) => {
+      const next = prev.filter((it) => it.id !== itemId);
+      itemsRef.current = next;
+      return next;
+    });
   }
 
   function handleDownloadDispositionPdf(kind: "keep" | "remove") {
@@ -937,24 +955,6 @@ export default function PortalPage() {
       setScanPhase("blurry");
       setScanStatus("Hold steady");
       return;
-    }
-
-    // Motion / Stability Gate: only skip violent camera swings, never block normal handheld aiming
-    if (!isManual) {
-      const sig = computeFrameSignature(hiResCanvas);
-      const prevSig = prevAutoSigRef.current;
-      prevAutoSigRef.current = sig;
-      if (prevSig && prevSig.length === sig.length) {
-        let diff = 0;
-        for (let i = 0; i < sig.length; i++) {
-          diff += Math.abs(sig[i] - prevSig[i]);
-        }
-        const avgDiff = diff / sig.length;
-        if (avgDiff > 28) {
-          setScanPhase("ready");
-          return;
-        }
-      }
     }
 
     const aiCanvas = document.createElement("canvas");
@@ -1336,7 +1336,7 @@ export default function PortalPage() {
           },
         ];
       });
-    }, 900);
+    }, 650);
 
     return () => {
       cancelled = true;
@@ -2067,27 +2067,31 @@ export default function PortalPage() {
                   <button
                     type="button"
                     aria-label={`Delete ${item.name}`}
-                    onClick={() => handleDeleteItem(item.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteItem(item.id);
+                    }}
                     style={{
                       position: "absolute",
                       top: 8,
                       right: 8,
-                      width: 24,
-                      height: 24,
+                      width: 30,
+                      height: 30,
                       borderRadius: "50%",
                       border: "none",
-                      background: "transparent",
+                      background: "rgba(220, 38, 38, 0.08)",
                       color: "#dc2626",
                       fontWeight: 700,
-                      fontSize: 16,
-                      lineHeight: "24px",
+                      fontSize: 14,
+                      lineHeight: "30px",
                       cursor: "pointer",
                       padding: 0,
+                      zIndex: 5,
                     }}
                   >
                     ✕
                   </button>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                     {item.image_url && (
                       <img
                         src={item.image_url}
@@ -2096,16 +2100,43 @@ export default function PortalPage() {
                           width: 88,
                           height: 88,
                           objectFit: "cover",
-                          borderRadius: 10,
+                          borderRadius: 12,
                           flexShrink: 0,
                         }}
                       />
                     )}
                     <div>
                       <strong>{item.name}</strong>
-                      <div className="mo-muted">
+                      <div className="mo-muted" style={{ marginBottom: 6 }}>
                         {item.category} · Est. ${item.estimated_value ?? 0}
                       </div>
+                      <label
+                        className="mo-btn mo-btn-secondary"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "4px 11px",
+                          fontSize: 11,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Retake
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          style={{ display: "none" }}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              studioProcessedIdsRef.current.delete(item.id);
+                              handleRetakeItemPhoto(item.id, file);
+                            }
+                            e.currentTarget.value = "";
+                          }}
+                        />
+                      </label>
                     </div>
                   </div>
                   <div className="mo-seg">
