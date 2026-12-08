@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
@@ -7,6 +9,7 @@ from app.auth import get_current_user, record_audit_log
 from app.db import get_db
 from app.models import InventoryItem, Room, User
 from app.routers.properties import _require_property_member
+from app.storage import create_presigned_upload_url
 
 router = APIRouter(prefix="/properties/{property_id}", tags=["inventory"])
 
@@ -23,6 +26,7 @@ class ItemCreate(BaseModel):
     confidence_score: float = 1.0
     estimated_value: float | None = None
     video_id: int | None = None
+    image_url: str | None = None
     notes: str | None = None
 
 
@@ -34,6 +38,7 @@ class ItemUpdate(BaseModel):
     condition: str | None = None
     estimated_value: float | None = None
     requires_human_review: bool | None = None
+    image_url: str | None = None
     notes: str | None = None
 
 
@@ -53,6 +58,7 @@ class ItemResponse(BaseModel):
     requires_human_review: bool
     estimated_value: float | None
     disposition: str
+    image_url: str | None
     notes: str | None
 
 
@@ -158,3 +164,40 @@ def update_inventory_item(
         resource_id=str(item.id),
     )
     return item
+
+
+class ItemPhotoUploadRequest(BaseModel):
+    filename: str = "studio.png"
+    content_type: str = "image/png"
+
+
+class ItemPhotoUploadResponse(BaseModel):
+    upload_url: str
+    s3_key: str
+    image_url: str
+
+
+@router.post("/items/{item_id}/photo-upload", response_model=ItemPhotoUploadResponse)
+def create_item_photo_upload(
+    property_id: int,
+    item_id: int,
+    payload: ItemPhotoUploadRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_property_member(db, property_id, current_user.id)
+    item = db.scalar(
+        select(InventoryItem).where(
+            InventoryItem.id == item_id,
+            InventoryItem.property_id == property_id,
+        )
+    )
+    if item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+
+    s3_key = f"properties/{property_id}/items/{item_id}/{uuid.uuid4()}-{payload.filename}"
+    upload_url = create_presigned_upload_url(s3_key, content_type=payload.content_type)
+    image_url = upload_url.split("?", 1)[0]
+    item.image_url = image_url
+    db.commit()
+    return ItemPhotoUploadResponse(upload_url=upload_url, s3_key=s3_key, image_url=image_url)

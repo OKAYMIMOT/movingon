@@ -373,3 +373,26 @@ export function getAdminOverview(token: string) {
 export function listAuditLogs(token: string) {
   return apiFetch<AuditLogEntry[]>("/admin/audit-logs", {}, token);
 }
+
+export interface ItemPhotoUploadResponse {
+  upload_url: string;
+  s3_key: string;
+  image_url: string;
+}
+
+export function createItemPhotoUpload(
+  propertyId: number,
+  itemId: number,
+  filename = "studio.png",
+  contentType = "image/png",
+  token?: string
+) {
+  return apiFetch<ItemPhotoUploadResponse>(
+    `/properties/${propertyId}/items/${itemId}/photo-upload`,
+    {
+      method: "POST",
+      body: JSON.stringify({ filename, content_type: contentType }),
+    },
+    token
+  );
+}
