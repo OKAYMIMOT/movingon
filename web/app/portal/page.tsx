@@ -331,6 +331,7 @@ export default function PortalPage() {
   }
 
   const studioProcessedIdsRef = useRef<Set<number>>(new Set());
+  const priceCheckedIdsRef = useRef<Set<number>>(new Set());
   const deletedIdsRef = useRef<Set<number>>(new Set());
   const itemVisualSigRef = useRef<Record<number, Uint8Array>>({});
   const itemCapturedAtRef = useRef<Record<number, number>>({});
@@ -500,15 +501,16 @@ export default function PortalPage() {
     return item.image_url;
   }
 
-  // Run Cloud Gemini Studio AI in parallel (3 concurrent off-device workers -> zero phone CPU lag)
+  // Run Cloud Gemini Studio AI + Live Google Search Price Verification in parallel on Step 2
   useEffect(() => {
     if (step !== "review") return;
     let cancelled = false;
     const queue = items.filter(
       (i) =>
         i.image_url &&
-        !studioProcessedIdsRef.current.has(i.id) &&
-        !deletedIdsRef.current.has(i.id)
+        !deletedIdsRef.current.has(i.id) &&
+        (!studioProcessedIdsRef.current.has(i.id) ||
+          !priceCheckedIdsRef.current.has(i.id))
     );
     if (queue.length === 0) return;
 
@@ -518,7 +520,15 @@ export default function PortalPage() {
       while (!cancelled && cursor < queue.length) {
         const next = queue[cursor++];
         if (!next || deletedIdsRef.current.has(next.id)) continue;
-        await ensureStudioBackdrop(next);
+        const tasks: Promise<unknown>[] = [];
+        if (!studioProcessedIdsRef.current.has(next.id)) {
+          tasks.push(ensureStudioBackdrop(next));
+        }
+        if (!priceCheckedIdsRef.current.has(next.id)) {
+          priceCheckedIdsRef.current.add(next.id);
+          tasks.push(handleVerifyPrice(next));
+        }
+        await Promise.all(tasks);
       }
     }
     void Promise.all(Array.from({ length: workerCount }, () => runWorker()));
