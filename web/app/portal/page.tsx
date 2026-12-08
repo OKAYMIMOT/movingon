@@ -895,13 +895,13 @@ export default function PortalPage() {
     hiCtx.drawImage(video, 0, 0, hiResCanvas.width, hiResCanvas.height);
 
     const sharpness = computeSharpnessScore(hiResCanvas);
-    if (!isManual && sharpness < 2.4) {
+    if (!isManual && sharpness < 1.8) {
       setScanPhase("blurry");
       setScanStatus("Hold steady");
       return;
     }
 
-    // Motion / Stability Gate: don't capture mid-pan while swinging the phone fast
+    // Motion / Stability Gate: only skip violent camera swings, never block normal handheld aiming
     if (!isManual) {
       const sig = computeFrameSignature(hiResCanvas);
       const prevSig = prevAutoSigRef.current;
@@ -912,7 +912,7 @@ export default function PortalPage() {
           diff += Math.abs(sig[i] - prevSig[i]);
         }
         const avgDiff = diff / sig.length;
-        if (avgDiff > 14) {
+        if (avgDiff > 28) {
           setScanPhase("ready");
           return;
         }
@@ -1014,19 +1014,15 @@ export default function PortalPage() {
           const bh = ymax - ymin;
           areaRatio = (bw * bh) / 1_000_000;
           // Only skip tiny noise; allow small and medium items to be captured cleanly
-          if (bw < 55 || bh < 55 || areaRatio < 0.005) {
+          if (bw < 45 || bh < 45 || areaRatio < 0.004) {
             continue;
           }
-          // Strictly skip cut-off / edge-clipped items so only complete, Marketplace-ready views are saved
-          if (ymin <= 18 || xmin <= 18 || ymax >= 982 || xmax >= 982) {
-            continue;
+          // Softly penalize edge-clipped shots so cleaner uncropped views win on re-capture, without blocking detection
+          if (ymin <= 15 || xmin <= 15 || ymax >= 985 || xmax >= 985) {
+            edgePenalty = 0.7;
           }
           const cx = (xmin + xmax) / 2;
           const cy = (ymin + ymax) / 2;
-          // Focus on items the camera is actually aimed at (not far corners)
-          if (cx < 120 || cx > 880 || cy < 120 || cy > 880) {
-            continue;
-          }
           const distFromCenter = Math.hypot(cx - 500, cy - 500) / 707;
           centerBonus = 1.15 - distFromCenter * 0.3;
           validBox = [ymin, xmin, ymax, xmax];
@@ -2723,7 +2719,8 @@ export default function PortalPage() {
         .mo-video {
           width: 100%;
           height: 100%;
-          object-fit: contain;
+          object-fit: cover;
+          display: block;
         }
         .mo-camera-overlay {
           position: absolute;

@@ -17,16 +17,15 @@ export async function POST(req: NextRequest) {
 
     const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
 
-    const prompt = `Identify up to 4 household/estate items that the camera is clearly held on and framing cleanly (both large items like furniture/TVs/appliances AND small/medium items like electronics, tools, lamps, kitchenware, decor, bags, collectibles when framed cleanly).
-STRICT FRAMING RULES:
-- ONLY return items that are 100% FULLY IN VIEW, unobstructed, and clearly framed — good enough to be a clean standalone Marketplace listing photo.
-- STRICTLY SKIP any item that is cut off by the edge of the image, only partially visible, heavily blocked, or in the distant background.
-- Ignore walls, floors, ceilings, windows, trash, or blurry shapes.
+    const prompt = `Identify up to 4 clear, recognizable household/estate items that the camera is focused on (both large items like furniture/TVs/appliances AND small/medium items like electronics, tools, lamps, kitchenware, decor, bags, collectibles).
+Rules:
+- Focus on the main item(s) clearly visible in view that would make a good Marketplace listing photo.
+- Skip barely-visible cut-off edges, distant background clutter, walls, floors, ceilings, windows, trash, or blurry blobs.
 - Never guess a brand unless text/logo is clearly legible; otherwise use a clean generic name.
-- Already-detected: ${JSON.stringify(existingNames)}. Prioritize new cleanly-framed items; only repeat an existing exact "name" if it is framed even more cleanly/centered now.
+- Already-detected: ${JSON.stringify(existingNames)}. Prioritize new items; only repeat an existing exact "name" if it is framed more cleanly now.
 Return ONLY a JSON array of objects:
 [{"name":"string","category":"Furniture|Electronics|Lighting|Decor|Appliances|Tools|General","condition":"new|like_new|good|fair|poor","estimated_value":integer_fast_sell_usd,"confidence_score":0.65_to_0.99,"disposition":"sell|keep|remove","box_2d":[ymin,xmin,ymax,xmax]}]
-If no item is cleanly and completely framed, return [].`;
+If none, return [].`;
 
     const { rawText, providerUsed } = await generateStructuredJson({
       prompt,
