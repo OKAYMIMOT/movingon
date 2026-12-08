@@ -4,6 +4,7 @@ export interface GenerateJsonOptions {
   prompt: string;
   imageBase64?: string;
   temperature?: number;
+  maxOutputTokens?: number;
 }
 
 export interface GenerateJsonResult {
@@ -49,6 +50,7 @@ async function callGemini(
         generationConfig: {
           temperature: opts.temperature ?? 0.25,
           responseMimeType: "application/json",
+          ...(opts.maxOutputTokens ? { maxOutputTokens: opts.maxOutputTokens } : {}),
         },
       }),
     }

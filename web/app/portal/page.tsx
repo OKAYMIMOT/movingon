@@ -54,6 +54,10 @@ export default function PortalPage() {
     }>
   >([]);
   const [captureToast, setCaptureToast] = useState<string | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [scanPhase, setScanPhase] = useState<
+    "preparing" | "ready" | "blurry" | "identifying" | "captured"
+  >("preparing");
   const itemFrameQualityRef = useRef<Record<string, number>>({});
   const confirmedUntilRef = useRef<number>(0);
   const lastScannedSigRef = useRef<Uint8Array | null>(null);
@@ -803,76 +807,25 @@ export default function PortalPage() {
     return bestCanvas ? { canvas: bestCanvas, sharpness: bestScore } : null;
   }
 
-  // Fluid on-device white tracking box that follows the main subject as the camera moves
+  // Monitor camera readiness and clear expired confirmed green boxes
   useEffect(() => {
-    if (step !== "camera" || !cameraActive) return;
-    const trackerCanvas = document.createElement("canvas");
-    const tw = 96;
-    const th = 72;
-    trackerCanvas.width = tw;
-    trackerCanvas.height = th;
-    const tctx = trackerCanvas.getContext("2d", { willReadFrequently: true });
-    if (!tctx) return;
-
+    if (step !== "camera" || !cameraActive) {
+      setCameraReady(false);
+      setScanPhase("preparing");
+      setScanBoxes([]);
+      return;
+    }
     const timer = window.setInterval(() => {
-      if (Date.now() < confirmedUntilRef.current) return;
       const video = videoRef.current;
-      if (!video?.srcObject || video.videoWidth === 0) return;
-
-      tctx.drawImage(video, 0, 0, tw, th);
-      const { data } = tctx.getImageData(0, 0, tw, th);
-
-      let minX = tw;
-      let maxX = 0;
-      let minY = th;
-      let maxY = 0;
-      let strongCount = 0;
-
-      for (let y = 3; y < th - 3; y++) {
-        for (let x = 3; x < tw - 3; x++) {
-          const i = (y * tw + x) * 4;
-          const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
-          const lumR = data[i + 4] * 0.299 + data[i + 5] * 0.587 + data[i + 6] * 0.114;
-          const lumD = data[i + tw * 4] * 0.299 + data[i + tw * 4 + 1] * 0.587 + data[i + tw * 4 + 2] * 0.114;
-          const edge = Math.abs(lum - lumR) + Math.abs(lum - lumD);
-          if (edge > 28) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-            strongCount++;
-          }
-        }
+      const ready = Boolean(video?.srcObject && video.videoWidth > 0);
+      setCameraReady(ready);
+      if (ready) {
+        setScanPhase((prev) => (prev === "preparing" ? "ready" : prev));
       }
-
-      let target: [number, number, number, number] = [180, 160, 820, 840];
-      if (strongCount > 25 && maxX > minX + 10 && maxY > minY + 10) {
-        const ymin = Math.max(60, Math.round((minY / th) * 1000) - 30);
-        const xmin = Math.max(60, Math.round((minX / tw) * 1000) - 30);
-        const ymax = Math.min(940, Math.round((maxY / th) * 1000) + 30);
-        const xmax = Math.min(940, Math.round((maxX / tw) * 1000) + 30);
-        target = [ymin, xmin, ymax, xmax];
+      if (Date.now() > confirmedUntilRef.current) {
+        setScanBoxes((prev) => (prev.length > 0 ? [] : prev));
       }
-
-      const prev = smoothTrackBoxRef.current;
-      const alpha = 0.35;
-      const next: [number, number, number, number] = [
-        Math.round(prev[0] + (target[0] - prev[0]) * alpha),
-        Math.round(prev[1] + (target[1] - prev[1]) * alpha),
-        Math.round(prev[2] + (target[2] - prev[2]) * alpha),
-        Math.round(prev[3] + (target[3] - prev[3]) * alpha),
-      ];
-      smoothTrackBoxRef.current = next;
-      setScanBoxes([
-        {
-          id: "tracking",
-          label: "Scanning...",
-          box: next,
-          confirmed: false,
-        },
-      ]);
-    }, 120);
-
+    }, 200);
     return () => window.clearInterval(timer);
   }, [step, cameraActive]);
 
@@ -922,9 +875,12 @@ export default function PortalPage() {
       hiCtx.drawImage(video, 0, 0, hiResCanvas.width, hiResCanvas.height);
       const sharpness = computeSharpnessScore(hiResCanvas);
       if (sharpness < 2.2) {
-        setScanStatus("Blurry frame skipped...");
+        setScanPhase("blurry");
+        setScanStatus("Hold steady...");
         return;
       }
+      setScanPhase("identifying");
+      setScanStatus("Identifying...");
 
       // Send a fast 448px copy to AI for rapid detection, while cropping from full-HD hiResCanvas
       const aiCanvas = document.createElement("canvas");
@@ -959,7 +915,8 @@ export default function PortalPage() {
       }
       const found = data.items ?? [];
       if (found.length === 0) {
-        setScanStatus("No new items in frame");
+        setScanPhase("ready");
+        setScanStatus("Point at an item");
         return;
       }
 
@@ -1053,17 +1010,29 @@ export default function PortalPage() {
         confirmedUntilRef.current = Date.now() + 1400;
         setScanBoxes(confirmedBoxes);
         if (addedCount > 0) {
+          setScanPhase("captured");
           if (typeof navigator !== "undefined" && "vibrate" in navigator) {
             navigator.vibrate(40);
           }
-          const latestName = confirmedBoxes[0].label.replace(/^✓\s*/, "");
+          const latestItem = nextItems[nextItems.length - 1];
+          const priceTag =
+            latestItem?.estimated_value && latestItem.estimated_value > 0
+              ? ` ($${latestItem.estimated_value})`
+              : "";
           setCaptureToast(
             addedCount > 1
               ? `✓ Captured ${addedCount} items — Move to next`
-              : `✓ Captured ${latestName} — Move to next`
+              : `✓ ${latestItem?.name || "Item"}${priceTag} — Move to next`
           );
-          window.setTimeout(() => setCaptureToast(null), 1500);
+          window.setTimeout(() => {
+            setCaptureToast(null);
+            setScanPhase((prev) => (prev === "captured" ? "ready" : prev));
+          }, 1500);
+        } else {
+          setScanPhase("ready");
         }
+      } else {
+        setScanPhase("ready");
       }
       if (addedCount > 0 || upgradedCount > 0) {
         const parts: string[] = [];
@@ -1169,6 +1138,9 @@ export default function PortalPage() {
       tracks.forEach((t) => t.stop());
     }
     setCameraActive(false);
+    setCameraReady(false);
+    setScanPhase("preparing");
+    setScanBoxes([]);
   }
 
   async function handleAuth(e: React.FormEvent) {
@@ -1542,10 +1514,98 @@ export default function PortalPage() {
         <main className="mo-main">
           <div className="mo-camera-box">
             <video ref={videoRef} autoPlay playsInline muted className="mo-video" />
+
+            {/* Preparing overlay while camera stream initializes */}
+            {cameraActive && !cameraReady && (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background: "rgba(10, 10, 12, 0.82)",
+                  backdropFilter: "blur(6px)",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 12,
+                  zIndex: 25,
+                  color: "#ffffff",
+                }}
+              >
+                <div
+                  style={{
+                    width: 34,
+                    height: 34,
+                    border: "3px solid rgba(255,255,255,0.25)",
+                    borderTopColor: "#ffffff",
+                    borderRadius: "50%",
+                    animation: "moSpin 0.8s linear infinite",
+                  }}
+                />
+                <div style={{ fontSize: 14, fontWeight: 600 }}>
+                  Preparing camera &amp; AI scanner...
+                </div>
+              </div>
+            )}
+
+            {/* Sleek Corner Reticle Brackets */}
+            {cameraActive && cameraReady && (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: "10% 8% 18% 8%",
+                  pointerEvents: "none",
+                  zIndex: 10,
+                }}
+              >
+                {(
+                  [
+                    { top: 0, left: 0, borderTop: "3px solid", borderLeft: "3px solid", borderTopLeftRadius: 12 },
+                    { top: 0, right: 0, borderTop: "3px solid", borderRight: "3px solid", borderTopRightRadius: 12 },
+                    { bottom: 0, left: 0, borderBottom: "3px solid", borderLeft: "3px solid", borderBottomLeftRadius: 12 },
+                    { bottom: 0, right: 0, borderBottom: "3px solid", borderRight: "3px solid", borderBottomRightRadius: 12 },
+                  ] as const
+                ).map((corner, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      position: "absolute",
+                      width: 26,
+                      height: 26,
+                      ...corner,
+                      borderColor:
+                        scanPhase === "captured"
+                          ? "#22c55e"
+                          : scanPhase === "blurry"
+                            ? "#f59e0b"
+                            : scanPhase === "identifying"
+                              ? "#38bdf8"
+                              : "rgba(255,255,255,0.85)",
+                      transition: "border-color 0.2s ease",
+                    }}
+                  />
+                ))}
+                {scanPhase === "identifying" && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: "4%",
+                      right: "4%",
+                      height: 2,
+                      background:
+                        "linear-gradient(90deg, transparent, #38bdf8, #ffffff, #38bdf8, transparent)",
+                      boxShadow: "0 0 12px rgba(56,189,248,0.85)",
+                      animation: "moScanSweep 1.1s ease-in-out infinite",
+                    }}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* Confirmed Green AI Item Bounding Boxes */}
             {cameraActive &&
               scanBoxes.map((sb) => {
                 const [ymin, xmin, ymax, xmax] = sb.box;
-                const color = sb.confirmed ? "#22c55e" : "#ffffff";
                 return (
                   <div
                     key={sb.id}
@@ -1555,12 +1615,11 @@ export default function PortalPage() {
                       left: `${xmin / 10}%`,
                       width: `${Math.max(10, (xmax - xmin) / 10)}%`,
                       height: `${Math.max(10, (ymax - ymin) / 10)}%`,
-                      border: `3px solid ${color}`,
+                      border: "3px solid #22c55e",
                       borderRadius: 10,
-                      boxShadow: sb.confirmed
-                        ? "0 0 14px rgba(34,197,94,0.55)"
-                        : "0 0 10px rgba(255,255,255,0.35)",
+                      boxShadow: "0 0 16px rgba(34,197,94,0.6)",
                       pointerEvents: "none",
+                      zIndex: 15,
                       transition: "all 0.12s cubic-bezier(0.22, 1, 0.36, 1)",
                     }}
                   >
@@ -1569,7 +1628,7 @@ export default function PortalPage() {
                         position: "absolute",
                         top: -24,
                         left: 0,
-                        background: sb.confirmed ? "#22c55e" : "rgba(0,0,0,0.75)",
+                        background: "#16a34a",
                         color: "#ffffff",
                         fontSize: 11,
                         fontWeight: 700,
@@ -1583,40 +1642,162 @@ export default function PortalPage() {
                   </div>
                 );
               })}
-            {captureToast && (
+
+            {/* Top Interactive Status Pill */}
+            <div
+              style={{
+                position: "absolute",
+                top: 12,
+                left: "50%",
+                transform: "translateX(-50%)",
+                zIndex: 22,
+                pointerEvents: "none",
+                maxWidth: "92%",
+              }}
+            >
+              <div
+                style={{
+                  background:
+                    !cameraActive
+                      ? "rgba(0,0,0,0.72)"
+                      : scanPhase === "captured" || captureToast
+                        ? "#16a34a"
+                        : scanPhase === "blurry"
+                          ? "#d97706"
+                          : scanPhase === "identifying"
+                            ? "rgba(14, 116, 144, 0.9)"
+                            : "rgba(0,0,0,0.75)",
+                  color: "#ffffff",
+                  padding: "7px 14px",
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  boxShadow: "0 4px 14px rgba(0,0,0,0.35)",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  transition: "background 0.2s ease",
+                }}
+              >
+                {!cameraActive
+                  ? "Camera Standby — Tap Begin Scan"
+                  : !cameraReady
+                    ? "Preparing camera..."
+                    : captureToast
+                      ? captureToast
+                      : scanPhase === "blurry"
+                        ? "Hold steady..."
+                        : scanPhase === "identifying"
+                          ? "Identifying item..."
+                          : "Point at an item"}
+              </div>
+              {cameraError && (
+                <div
+                  style={{
+                    marginTop: 6,
+                    background: "rgba(220,38,38,0.9)",
+                    color: "#fff",
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    fontSize: 11,
+                    textAlign: "center",
+                  }}
+                >
+                  {cameraError}
+                </div>
+              )}
+            </div>
+
+            {/* Live Captured Thumbnail Strip inside bottom of viewfinder */}
+            {cameraActive && items.length > 0 && (
               <div
                 style={{
                   position: "absolute",
-                  bottom: 54,
-                  left: "50%",
-                  transform: "translateX(-50%)",
-                  background: "#16a34a",
-                  color: "#ffffff",
-                  padding: "8px 16px",
-                  borderRadius: 999,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
-                  whiteSpace: "nowrap",
+                  bottom: 10,
+                  left: 10,
+                  right: 10,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "6px 8px",
+                  background: "rgba(0,0,0,0.62)",
+                  backdropFilter: "blur(6px)",
+                  borderRadius: 12,
                   zIndex: 20,
-                  pointerEvents: "none",
+                  overflowX: "auto",
                 }}
               >
-                {captureToast}
+                <span
+                  style={{
+                    color: "#ffffff",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "0 6px",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {items.length} saved
+                </span>
+                {items
+                  .slice(-5)
+                  .reverse()
+                  .map((it) => (
+                    <div
+                      key={it.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 5,
+                        background: "rgba(255,255,255,0.14)",
+                        borderRadius: 8,
+                        padding: "3px 6px 3px 3px",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {it.image_url && (
+                        <img
+                          src={it.image_url}
+                          alt={it.name}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            objectFit: "cover",
+                            borderRadius: 6,
+                          }}
+                        />
+                      )}
+                      <span
+                        style={{
+                          color: "#ffffff",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          maxWidth: 90,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {it.name}
+                      </span>
+                    </div>
+                  ))}
               </div>
             )}
-            <div className="mo-camera-overlay">
-              <span className="mo-badge">
-                {cameraActive ? "AI SCANNING LIVE" : "CAMERA STANDBY"}
-              </span>
-              {cameraError && <span className="mo-cam-note">{cameraError}</span>}
-            </div>
           </div>
 
           <div className="mo-panel">
             <div className="mo-panel-head">
               <h2 className="mo-h2">Detected Items ({items.length})</h2>
               <div style={{ display: "flex", gap: "8px" }}>
+                {cameraActive && cameraReady && (
+                  <button
+                    className="mo-btn"
+                    onClick={() => void scanCurrentFrame()}
+                    disabled={scanPhase === "identifying"}
+                  >
+                    {scanPhase === "identifying" ? "Scanning..." : "Snap Now"}
+                  </button>
+                )}
                 <button
                   className="mo-btn"
                   onClick={() => {
