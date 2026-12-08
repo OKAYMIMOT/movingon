@@ -1,4 +1,4 @@
-export type AiProviderMode = "gemini" | "ollama" | "hybrid";
+export type AiProviderMode = "gemini" | "ollama" | "hybrid" | "groq";
 
 export interface GenerateJsonOptions {
   prompt: string;
@@ -9,12 +9,12 @@ export interface GenerateJsonOptions {
 
 export interface GenerateJsonResult {
   rawText: string;
-  providerUsed: "gemini" | "ollama";
+  providerUsed: "gemini" | "ollama" | "groq";
 }
 
 function getProviderMode(): AiProviderMode {
   const raw = (process.env.AI_PROVIDER || "gemini").trim().toLowerCase();
-  if (raw === "ollama" || raw === "hybrid") return raw;
+  if (raw === "ollama" || raw === "hybrid" || raw === "groq") return raw;
   return "gemini";
 }
 
@@ -139,16 +139,73 @@ async function callOllama(
   }
 }
 
+async function callGroq(
+  opts: GenerateJsonOptions
+): Promise<GenerateJsonResult> {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    throw new Error("GROQ_API_KEY is not configured");
+  }
+  const model = opts.imageBase64
+    ? process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct"
+    : process.env.GROQ_TEXT_MODEL || "llama-3.3-70b-versatile";
+
+  const content: Array<Record<string, unknown>> = [
+    { type: "text", text: opts.prompt },
+  ];
+  if (opts.imageBase64) {
+    const cleanB64 = stripDataUrlPrefix(opts.imageBase64);
+    content.push({
+      type: "image_url",
+      image_url: {
+        url: `data:image/jpeg;base64,${cleanB64}`,
+      },
+    });
+  }
+
+  const response = await fetch(
+    "https://api.groq.com/openai/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "user", content }],
+        temperature: opts.temperature ?? 0.2,
+        max_tokens: opts.maxOutputTokens ?? 900,
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Groq API error (${response.status}): ${errText}`);
+  }
+
+  const data = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const rawText = data?.choices?.[0]?.message?.content ?? "[]";
+  return { rawText, providerUsed: "groq" };
+}
+
 /**
- * Unified JSON generator with strict consistency across Gemini Cloud & Local Ollama.
- * - AI_PROVIDER=gemini (default): uses Gemini Cloud
+ * Unified JSON generator with strict consistency across Groq, Gemini Cloud & Local Ollama.
+ * - AI_PROVIDER=groq: uses Groq Cloud (Llama 4 Scout Vision / Llama 3.3 70B)
+ * - AI_PROVIDER=gemini (default): uses Gemini Cloud (falls back to Groq if GROQ_API_KEY is set)
  * - AI_PROVIDER=ollama: uses local Ollama only ($0 cloud, 100% offline/private)
- * - AI_PROVIDER=hybrid: tries local Ollama first, falls back to Gemini Cloud if unreachable
+ * - AI_PROVIDER=hybrid: tries local Ollama first, falls back to Groq/Gemini
  */
 export async function generateStructuredJson(
   opts: GenerateJsonOptions
 ): Promise<GenerateJsonResult> {
   const mode = getProviderMode();
+  if (mode === "groq") {
+    return callGroq(opts);
+  }
   if (mode === "ollama") {
     return callOllama(opts);
   }
@@ -156,10 +213,17 @@ export async function generateStructuredJson(
     try {
       return await callOllama(opts);
     } catch {
-      return callGemini(opts);
+      return process.env.GROQ_API_KEY ? callGroq(opts) : callGemini(opts);
     }
   }
-  return callGemini(opts);
+  try {
+    return await callGemini(opts);
+  } catch (err) {
+    if (process.env.GROQ_API_KEY) {
+      return callGroq(opts);
+    }
+    throw err;
+  }
 }
 
 export function cleanJsonText(rawText: string): string {
