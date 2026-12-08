@@ -29,10 +29,10 @@ export async function POST(req: NextRequest) {
     const prompt = `Separate the main subject ("${itemName}") cleanly from its original background and place it on a clean, contrasting studio backdrop for a high-converting Facebook Marketplace listing.
 STRICT RULES:
 1. SUBJECT INTEGRITY: Keep the EXACT "${itemName}" 100% unchanged and honest — preserve its exact shape, proportions, color, wood grain, fabric, labels, and any real wear or scratches so the buyer is never misled.
-2. COMPLETE BACKGROUND REMOVAL: Completely remove 100% of the original room, floor, walls, clutter, cords, and surrounding objects.
+2. COMPLETE BACKGROUND & HAND REMOVAL: Completely remove 100% of the original room, floor, walls, clutter, cords, surrounding furniture, and ANY human hands, fingers, or arms touching or holding the item.
 3. CONTRASTING STUDIO BACKGROUND COLOR: Replace the background with a clean, solid (or very subtle studio-lit) contrasting backdrop color that makes this specific item pop:
-   - If the item is dark, black, brown, or richly colored -> use a crisp, bright warm off-white or soft light-gray backdrop (#F4F3EF).
-   - If the item is white, cream, silver, or very light-colored -> use a clean medium-dark slate/warm charcoal or muted sage-gray backdrop (#3B4248 or #5A626A) so the light edges stand out sharply.
+   - If the item is dark, black, brown, green, or richly colored -> use a crisp, bright warm off-white or soft light-gray backdrop (#F4F3EF).
+   - If the item is white, cream, silver, or very light-colored -> use a clean medium-dark slate/warm charcoal backdrop (#3B4248) so the light edges stand out sharply.
 4. LIGHTING & SHADOW: Add a soft, realistic grounded contact shadow directly beneath the item so it looks natural and three-dimensional, with balanced daylight exposure and sharp focus.
 5. FRAMING: Center the full item cleanly in a 1:1 square product photo with generous breathing room, no text, no watermarks, and no borders.`;
 

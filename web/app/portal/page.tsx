@@ -335,6 +335,73 @@ export default function PortalPage() {
 
   const studioProcessedIdsRef = useRef<Set<number>>(new Set());
   const deletedIdsRef = useRef<Set<number>>(new Set());
+  const itemVisualSigRef = useRef<Record<number, Uint8Array>>({});
+
+  function computeCanvasVisualSig(canvas: HTMLCanvasElement): Uint8Array {
+    const sw = 16;
+    const sh = 16;
+    const tmp = document.createElement("canvas");
+    tmp.width = sw;
+    tmp.height = sh;
+    const tctx = tmp.getContext("2d");
+    const sig = new Uint8Array(sw * sh);
+    if (!tctx) return sig;
+    tctx.drawImage(canvas, 0, 0, sw, sh);
+    const { data } = tctx.getImageData(0, 0, sw, sh);
+    for (let i = 0; i < sw * sh; i++) {
+      sig[i] = Math.round(
+        data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114
+      );
+    }
+    return sig;
+  }
+
+  function computeCropVisualSig(
+    canvas: HTMLCanvasElement,
+    box?: number[]
+  ): Uint8Array {
+    const sw = 16;
+    const sh = 16;
+    const tmp = document.createElement("canvas");
+    tmp.width = sw;
+    tmp.height = sh;
+    const tctx = tmp.getContext("2d");
+    const sig = new Uint8Array(sw * sh);
+    if (!tctx) return sig;
+    if (Array.isArray(box) && box.length === 4) {
+      const [ymin, xmin, ymax, xmax] = box;
+      const sx = Math.max(0, Math.round((xmin / 1000) * canvas.width));
+      const sy = Math.max(0, Math.round((ymin / 1000) * canvas.height));
+      const swSrc = Math.max(1, Math.round(((xmax - xmin) / 1000) * canvas.width));
+      const shSrc = Math.max(1, Math.round(((ymax - ymin) / 1000) * canvas.height));
+      tctx.drawImage(canvas, sx, sy, swSrc, shSrc, 0, 0, sw, sh);
+    } else {
+      tctx.drawImage(canvas, 0, 0, sw, sh);
+    }
+    const { data } = tctx.getImageData(0, 0, sw, sh);
+    for (let i = 0; i < sw * sh; i++) {
+      sig[i] = Math.round(
+        data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114
+      );
+    }
+    return sig;
+  }
+
+  function computeBoxIoU(a?: number[], b?: number[]): number {
+    if (!Array.isArray(a) || a.length !== 4 || !Array.isArray(b) || b.length !== 4) {
+      return 0;
+    }
+    const y1 = Math.max(a[0], b[0]);
+    const x1 = Math.max(a[1], b[1]);
+    const y2 = Math.min(a[2], b[2]);
+    const x2 = Math.min(a[3], b[3]);
+    const inter = Math.max(0, y2 - y1) * Math.max(0, x2 - x1);
+    if (inter <= 0) return 0;
+    const areaA = Math.max(0, a[2] - a[0]) * Math.max(0, a[3] - a[1]);
+    const areaB = Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+    const union = areaA + areaB - inter;
+    return union > 0 ? inter / union : 0;
+  }
 
   async function ensureStudioBackdrop(item: InventoryItem): Promise<string | undefined> {
     if (!item.image_url || deletedIdsRef.current.has(item.id)) return item.image_url;
@@ -342,46 +409,62 @@ export default function PortalPage() {
     studioProcessedIdsRef.current.add(item.id);
 
     setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "polishing_photo" }));
-    const studioImage = await removeBackgroundAndComposite(item.image_url);
-    if (deletedIdsRef.current.has(item.id)) return undefined;
-    if (studioImage) {
-      setOriginalPhotos((prev) =>
-        prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
-      );
-      setItems((prev) => {
-        const updated = prev.map((it) =>
-          it.id === item.id ? { ...it, image_url: studioImage } : it
-        );
-        itemsRef.current = updated;
-        return updated;
+    try {
+      const res = await fetch("/api/enhance-photo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: item.image_url,
+          itemName: item.name,
+        }),
       });
-      return studioImage;
+      if (deletedIdsRef.current.has(item.id)) return undefined;
+      if (res.ok) {
+        const data = (await res.json()) as { imageBase64?: string };
+        if (data.imageBase64) {
+          setOriginalPhotos((prev) =>
+            prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
+          );
+          setItems((prev) => {
+            const updated = prev.map((it) =>
+              it.id === item.id ? { ...it, image_url: data.imageBase64 } : it
+            );
+            itemsRef.current = updated;
+            return updated;
+          });
+          setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "ready" }));
+          return data.imageBase64;
+        }
+      }
+    } catch {
+      // Keep clean original photo on network error instead of mangling it on-device
     }
-    handleStudioBlurPhoto(item);
+    setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "ready" }));
     return item.image_url;
   }
 
-  // Automatically remove backgrounds & apply contrasting studio backdrops on Step 2 (Review)
+  // Run Cloud Gemini Studio AI in parallel (3 concurrent off-device workers -> zero phone CPU lag)
   useEffect(() => {
     if (step !== "review") return;
     let cancelled = false;
-    const toStudio = items.filter(
+    const queue = items.filter(
       (i) =>
         i.image_url &&
         !studioProcessedIdsRef.current.has(i.id) &&
         !deletedIdsRef.current.has(i.id)
     );
-    if (toStudio.length === 0) return;
+    if (queue.length === 0) return;
 
-    (async () => {
-      for (const item of toStudio) {
-        if (cancelled || deletedIdsRef.current.has(item.id)) continue;
-        // Yield briefly to the UI thread so delete / tap events always respond instantly
-        await new Promise((r) => setTimeout(r, 80));
-        if (cancelled || deletedIdsRef.current.has(item.id)) continue;
-        await ensureStudioBackdrop(item);
+    let cursor = 0;
+    const workerCount = Math.min(3, queue.length);
+    async function runWorker() {
+      while (!cancelled && cursor < queue.length) {
+        const next = queue[cursor++];
+        if (!next || deletedIdsRef.current.has(next.id)) continue;
+        await ensureStudioBackdrop(next);
       }
-    })();
+    }
+    void Promise.all(Array.from({ length: workerCount }, () => runWorker()));
     return () => {
       cancelled = true;
     };
@@ -1031,7 +1114,8 @@ export default function PortalPage() {
       "velvet", "ceramic", "porcelain", "stone", "marble", "black", "white",
       "brown", "gray", "grey", "beige", "tan", "cream", "ivory", "silver",
       "gold", "blue", "red", "green", "yellow", "dark", "light", "clear",
-      "painted", "stained", "upholstered", "framed", "decorative", "electric",
+      "painted", "stained", "upholstered", "framed", "decorative", "throw",
+      "accent", "corner", "wall", "standing", "floating", "electric",
       "wireless", "smart", "digital", "stainless", "padded", "folding",
     ]);
     return name
@@ -1124,8 +1208,23 @@ export default function PortalPage() {
       }> = [];
 
       const nextItems = [...itemsRef.current];
-      for (const detected of found) {
+      // Suppress overlapping detections within the same frame (e.g. Laptop + Coffee Table on the same crop)
+      const sortedFound = [...found].sort(
+        (a, b) => (b.confidence_score ?? 0.8) - (a.confidence_score ?? 0.8)
+      );
+      const acceptedBoxesInFrame: number[][] = [];
+
+      for (const detected of sortedFound) {
         if (!detected?.name) continue;
+        if (Array.isArray(detected.box_2d) && detected.box_2d.length === 4) {
+          const overlapsSameFrame = acceptedBoxesInFrame.some(
+            (prevBox) => computeBoxIoU(prevBox, detected.box_2d) >= 0.45
+          );
+          if (overlapsSameFrame) {
+            continue;
+          }
+          acceptedBoxesInFrame.push(detected.box_2d);
+        }
         let areaRatio = 0.25;
         let validBox: [number, number, number, number] = smoothTrackBoxRef.current;
         let edgePenalty = 1.0;
@@ -1152,11 +1251,27 @@ export default function PortalPage() {
 
         const frameQuality =
           sharpness * Math.min(0.65, areaRatio) * edgePenalty * centerBonus;
-        const existingIdx = findMatchingItemIndex(
+        const cropSig = computeCropVisualSig(canvas, detected.box_2d);
+        let existingIdx = findMatchingItemIndex(
           nextItems,
           detected.name,
           detected.category
         );
+        // Visual perceptual deduplication: catch same physical object even if renamed differently
+        if (existingIdx === -1) {
+          for (let i = 0; i < nextItems.length; i++) {
+            const prevSig = itemVisualSigRef.current[nextItems[i].id];
+            if (!prevSig || prevSig.length !== cropSig.length) continue;
+            let diff = 0;
+            for (let k = 0; k < cropSig.length; k++) {
+              diff += Math.abs(cropSig[k] - prevSig[k]);
+            }
+            if (diff / cropSig.length < 18) {
+              existingIdx = i;
+              break;
+            }
+          }
+        }
         const key =
           existingIdx !== -1
             ? nextItems[existingIdx].name.trim().toLowerCase()
@@ -1167,6 +1282,7 @@ export default function PortalPage() {
           if (frameQuality > prevQuality * 1.02) {
             const betterPhoto = cropItemFromCanvas(canvas, detected.box_2d);
             studioProcessedIdsRef.current.delete(nextItems[existingIdx].id);
+            itemVisualSigRef.current[nextItems[existingIdx].id] = cropSig;
             nextItems[existingIdx] = {
               ...nextItems[existingIdx],
               image_url: betterPhoto,
@@ -1190,7 +1306,10 @@ export default function PortalPage() {
             ? detected.disposition
             : "sell";
         const croppedPhoto = cropItemFromCanvas(canvas, detected.box_2d);
+        const newId =
+          nextItems.reduce((max, it) => Math.max(max, it.id), 0) + 1;
         itemFrameQualityRef.current[key] = frameQuality;
+        itemVisualSigRef.current[newId] = cropSig;
         addedCount += 1;
         confirmedBoxes.push({
           id: `${detected.name}-${Date.now()}`,
@@ -1207,7 +1326,7 @@ export default function PortalPage() {
           estimated_value: Math.round(Number(detected.estimated_value) || 0),
           disposition: validDisposition,
           image_url: croppedPhoto,
-          id: nextItems.length + 1,
+          id: newId,
           property_id: property?.id ?? 1,
           room_id: 1,
         });
@@ -1989,14 +2108,6 @@ export default function PortalPage() {
             <div className="mo-panel-head">
               <h2 className="mo-h2">Detected Items ({items.length})</h2>
               <div style={{ display: "flex", gap: "8px" }}>
-                {cameraActive && cameraReady && (
-                  <button
-                    className="mo-btn"
-                    onClick={() => captureAndEnqueueFrame(true)}
-                  >
-                    Snap
-                  </button>
-                )}
                 <button
                   className="mo-btn"
                   onClick={() => {
@@ -2120,6 +2231,8 @@ export default function PortalPage() {
                       <img
                         src={item.image_url}
                         alt={item.name}
+                        loading="lazy"
+                        decoding="async"
                         style={{
                           width: 88,
                           height: 88,
