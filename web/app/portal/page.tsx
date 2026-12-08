@@ -170,7 +170,7 @@ export default function PortalPage() {
       const { removeBackground } = await import("@imgly/background-removal");
       const srcBlob = await (await fetch(imageUrl)).blob();
       const cutoutBlob = await removeBackground(srcBlob, {
-        model: "isnet_quint8",
+        model: "isnet_fp16",
       });
       const cutoutUrl = URL.createObjectURL(cutoutBlob);
 
@@ -191,7 +191,8 @@ export default function PortalPage() {
             return;
           }
           fctx.drawImage(img, 0, 0, w, h);
-          const { data } = fctx.getImageData(0, 0, w, h);
+          const imgData = fctx.getImageData(0, 0, w, h);
+          const { data } = imgData;
 
           let minX = w;
           let maxX = 0;
@@ -200,11 +201,19 @@ export default function PortalPage() {
           let lumSum = 0;
           let count = 0;
 
+          // Clean semi-transparent background halo fringe while preserving crisp subject edges
           for (let y = 0; y < h; y++) {
             for (let x = 0; x < w; x++) {
               const i = (y * w + x) * 4;
-              const a = data[i + 3];
-              if (a > 40) {
+              let a = data[i + 3];
+              if (a < 65) {
+                data[i + 3] = 0;
+                a = 0;
+              } else if (a > 200) {
+                data[i + 3] = 255;
+                a = 255;
+              }
+              if (a >= 65) {
                 if (x < minX) minX = x;
                 if (x > maxX) maxX = x;
                 if (y < minY) minY = y;
@@ -215,6 +224,7 @@ export default function PortalPage() {
               }
             }
           }
+          fctx.putImageData(imgData, 0, 0);
 
           if (count < 100 || maxX <= minX || maxY <= minY) {
             resolve(null);
@@ -2744,18 +2754,24 @@ export default function PortalPage() {
       <style jsx global>{`
         body {
           margin: 0;
-          background: #f5f5f5;
+          background: #f7f7f5;
           color: #111111;
           font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+          -webkit-font-smoothing: antialiased;
         }
         .mo-app {
           min-height: 100vh;
-          background: #f5f5f5;
+          background: #f7f7f5;
+          padding-bottom: 40px;
         }
         .mo-header {
-          background: #ffffff;
-          border-bottom: 1px solid #e5e5e5;
-          padding: 16px 24px;
+          position: sticky;
+          top: 0;
+          z-index: 30;
+          background: rgba(255, 255, 255, 0.88);
+          backdrop-filter: blur(14px);
+          border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+          padding: 14px 20px;
           display: flex;
           align-items: center;
           justify-content: space-between;
@@ -2764,46 +2780,52 @@ export default function PortalPage() {
         }
         .mo-brand {
           font-size: 12px;
-          font-weight: 700;
-          letter-spacing: 0.14em;
-          color: #000000;
+          font-weight: 800;
+          letter-spacing: 0.16em;
+          color: #111111;
           margin-right: 12px;
         }
         .mo-prop {
           font-size: 13px;
-          color: #666666;
+          color: #71717a;
         }
         .mo-steps {
           display: flex;
-          gap: 8px;
+          gap: 6px;
+          background: #f2f2f0;
+          padding: 4px;
+          border-radius: 999px;
         }
         .mo-step {
-          background: #ffffff;
-          border: 1px solid #e5e5e5;
+          background: transparent;
+          border: none;
           color: #666666;
-          padding: 8px 14px;
+          padding: 7px 14px;
           border-radius: 999px;
-          font-size: 13px;
-          font-weight: 500;
+          font-size: 12px;
+          font-weight: 600;
           cursor: pointer;
+          transition: all 0.16s ease;
+          -webkit-appearance: none;
         }
         .mo-step.active {
-          background: #000000;
+          background: #111111;
           color: #ffffff;
-          border-color: #000000;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
         }
         .mo-main {
           max-width: 820px;
-          margin: 24px auto;
-          padding: 0 16px;
+          margin: 18px auto;
+          padding: 0 14px;
           display: grid;
-          gap: 20px;
+          gap: 16px;
         }
         .mo-panel {
           background: #ffffff;
-          border: 1px solid #e5e5e5;
-          border-radius: 16px;
-          padding: 24px;
+          border: 1px solid rgba(0, 0, 0, 0.06);
+          border-radius: 22px;
+          padding: 20px;
+          box-shadow: 0 2px 14px rgba(0, 0, 0, 0.03);
         }
         .mo-panel-head {
           display: flex;
@@ -2816,24 +2838,25 @@ export default function PortalPage() {
         .mo-h2 {
           margin: 0 0 4px;
           font-size: 18px;
-          font-weight: 600;
-          color: #000000;
+          font-weight: 700;
+          letter-spacing: -0.015em;
+          color: #111111;
         }
         .mo-muted {
           margin: 0;
           font-size: 13px;
-          color: #666666;
+          color: #71717a;
         }
         .mo-camera-box {
           position: relative;
           background: #111111;
-          border-radius: 16px;
+          border-radius: 22px;
           overflow: hidden;
           width: 100%;
           height: 68vh;
           min-height: 440px;
           max-height: 780px;
-          border: 1px solid #262626;
+          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.1);
         }
         .mo-video {
           width: 100%;
@@ -2850,21 +2873,20 @@ export default function PortalPage() {
           align-items: center;
         }
         .mo-badge {
-          background: #000000;
+          background: rgba(17, 17, 17, 0.85);
           color: #ffffff;
           font-size: 11px;
           font-weight: 600;
           letter-spacing: 0.08em;
-          padding: 6px 10px;
-          border-radius: 6px;
-          border: 1px solid #333333;
+          padding: 6px 12px;
+          border-radius: 999px;
         }
         .mo-cam-note {
-          background: rgba(255, 255, 255, 0.9);
+          background: rgba(255, 255, 255, 0.92);
           color: #111111;
           font-size: 12px;
-          padding: 4px 10px;
-          border-radius: 6px;
+          padding: 5px 12px;
+          border-radius: 999px;
         }
         .mo-list {
           list-style: none;
@@ -2879,38 +2901,43 @@ export default function PortalPage() {
           justify-content: space-between;
           gap: 12px;
           padding: 12px 14px;
-          border: 1px solid #e5e5e5;
-          border-radius: 10px;
-          background: #fafafa;
+          border: 1px solid #ecece9;
+          border-radius: 16px;
+          background: #ffffff;
           flex-wrap: wrap;
+          transition: border-color 0.15s ease, box-shadow 0.15s ease;
         }
         .mo-tag {
           font-size: 12px;
           font-weight: 600;
-          color: #111111;
-          background: #e5e5e5;
-          padding: 4px 10px;
+          color: #27272a;
+          background: #f2f2f0;
+          padding: 5px 11px;
           border-radius: 999px;
         }
         .mo-seg {
           display: inline-flex;
-          border: 1px solid #d4d4d4;
-          border-radius: 8px;
-          overflow: hidden;
-          background: #ffffff;
+          padding: 3px;
+          border-radius: 999px;
+          background: #f2f2f0;
+          gap: 2px;
         }
         .mo-seg-btn {
           border: none;
           background: transparent;
           color: #666666;
-          padding: 6px 12px;
-          font-size: 13px;
-          font-weight: 500;
+          padding: 6px 13px;
+          border-radius: 999px;
+          font-size: 12px;
+          font-weight: 600;
           cursor: pointer;
+          transition: all 0.15s ease;
+          -webkit-appearance: none;
         }
         .mo-seg-btn.active {
-          background: #000000;
+          background: #111111;
           color: #ffffff;
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
         }
         .mo-dates {
           display: flex;
@@ -2923,11 +2950,12 @@ export default function PortalPage() {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          background: #000000;
+          background: #111111;
           color: #ffffff;
-          padding: 6px 12px;
+          padding: 6px 13px;
           border-radius: 999px;
-          font-size: 13px;
+          font-size: 12px;
+          font-weight: 600;
         }
         .mo-date-chip button {
           background: none;
@@ -2938,12 +2966,12 @@ export default function PortalPage() {
           line-height: 1;
         }
         .mo-date-input {
-          padding: 6px 10px;
-          border: 1px solid #d4d4d4;
-          border-radius: 8px;
+          padding: 8px 12px;
+          border: 1px solid #e4e4e2;
+          border-radius: 12px;
           font-size: 13px;
           background: #ffffff;
-          color: #000000;
+          color: #111111;
         }
         .mo-mp-bar {
           display: flex;
@@ -2952,22 +2980,24 @@ export default function PortalPage() {
           align-items: center;
           margin-bottom: 14px;
           padding-bottom: 14px;
-          border-bottom: 1px solid #e5e5e5;
+          border-bottom: 1px solid #ecece9;
         }
         .mo-mp-btn {
-          padding: 6px 12px;
+          padding: 7px 14px;
           border-radius: 999px;
           font-size: 12px;
           font-weight: 600;
           cursor: pointer;
-          border: 1px solid #d4d4d4;
+          border: 1px solid #e4e4e2;
           background: #ffffff;
           color: #111111;
+          transition: all 0.15s ease;
+          -webkit-appearance: none;
         }
         .mo-mp-btn.connected {
-          background: #000000;
+          background: #111111;
           color: #ffffff;
-          border-color: #000000;
+          border-color: #111111;
         }
         .mo-cal-header {
           display: flex;
@@ -2986,33 +3016,36 @@ export default function PortalPage() {
           text-align: center;
           font-size: 11px;
           font-weight: 600;
-          color: #666666;
+          color: #71717a;
           padding-bottom: 4px;
         }
         .mo-cal-day {
-          padding: 12px 0;
-          border-radius: 10px;
-          border: 1px solid #e5e5e5;
-          background: #fafafa;
+          padding: 11px 0;
+          border-radius: 12px;
+          border: 1px solid #ecece9;
+          background: #fafaf9;
           color: #111111;
           font-size: 13px;
           font-weight: 500;
           cursor: pointer;
           text-align: center;
+          transition: all 0.15s ease;
+          -webkit-appearance: none;
         }
         .mo-cal-day:hover {
-          border-color: #000000;
+          border-color: #111111;
         }
         .mo-cal-day.active {
-          background: #000000;
+          background: #111111;
           color: #ffffff;
-          border-color: #000000;
+          border-color: #111111;
           font-weight: 600;
         }
         .mo-modal-backdrop {
           position: fixed;
           inset: 0;
-          background: rgba(0, 0, 0, 0.6);
+          background: rgba(0, 0, 0, 0.55);
+          backdrop-filter: blur(6px);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -3021,11 +3054,12 @@ export default function PortalPage() {
         }
         .mo-modal {
           background: #ffffff;
-          border-radius: 16px;
-          padding: 28px;
+          border-radius: 22px;
+          padding: 26px;
           max-width: 400px;
           width: 100%;
-          border: 1px solid #e5e5e5;
+          border: 1px solid rgba(0, 0, 0, 0.06);
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
         }
         .mo-modal-actions {
           display: flex;
@@ -3033,33 +3067,58 @@ export default function PortalPage() {
           margin-top: 20px;
         }
         .mo-btn {
-          padding: 10px 16px;
-          border-radius: 10px;
+          padding: 9px 18px;
+          border-radius: 999px;
           font-size: 13px;
           font-weight: 600;
+          letter-spacing: -0.01em;
           cursor: pointer;
-          border: 1px solid #000000;
+          background: #ffffff;
+          color: #111111;
+          border: 1px solid #e2e2df;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+          transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+          -webkit-appearance: none;
+        }
+        .mo-btn:active:not(:disabled) {
+          transform: scale(0.97);
         }
         .mo-btn:disabled {
-          opacity: 0.5;
+          opacity: 0.45;
           cursor: default;
         }
         .mo-btn-primary {
-          background: #000000;
+          background: #111111;
           color: #ffffff;
+          border-color: #111111;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
         }
         .mo-btn-secondary {
+          background: #f2f2f0;
+          color: #111111;
+          border-color: transparent;
+          box-shadow: none;
+        }
+        .mo-input {
+          padding: 10px 14px;
+          border: 1px solid #e2e2df;
+          border-radius: 14px;
+          font-size: 14px;
           background: #ffffff;
-          color: #000000;
-          border-color: #d4d4d4;
+          color: #111111;
+          outline: none;
+        }
+        .mo-input:focus {
+          border-color: #111111;
         }
         .mo-error {
           max-width: 820px;
           margin: 16px auto 0;
           background: #ffffff;
-          border: 1px solid #000000;
-          padding: 10px 14px;
-          border-radius: 10px;
+          border: 1px solid #fca5a5;
+          color: #991b1b;
+          padding: 10px 16px;
+          border-radius: 14px;
           font-size: 13px;
         }
       `}</style>
