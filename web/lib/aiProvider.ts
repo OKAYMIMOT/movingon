@@ -29,7 +29,15 @@ async function callGemini(
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured");
   }
-  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const primaryModel = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const fallbackModels = Array.from(
+    new Set([
+      primaryModel,
+      "gemini-2.5-flash-lite",
+      "gemini-2.5-flash",
+      "gemini-2.0-flash",
+    ])
+  );
   const parts: Array<Record<string, unknown>> = [{ text: opts.prompt }];
   if (opts.imageBase64) {
     parts.push({
@@ -40,31 +48,43 @@ async function callGemini(
     });
   }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: {
-          temperature: opts.temperature ?? 0.25,
-          responseMimeType: "application/json",
-          ...(opts.maxOutputTokens ? { maxOutputTokens: opts.maxOutputTokens } : {}),
-        },
-      }),
-    }
-  );
+  let lastErrText = "";
+  let lastStatus = 500;
+  for (const model of fallbackModels) {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: {
+            temperature: opts.temperature ?? 0.25,
+            responseMimeType: "application/json",
+            ...(opts.maxOutputTokens
+              ? { maxOutputTokens: opts.maxOutputTokens }
+              : {}),
+          },
+        }),
+      }
+    );
 
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Gemini API error (${response.status}): ${errText}`);
+    if (response.ok) {
+      const data = await response.json();
+      const rawText: string =
+        data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
+      return { rawText, providerUsed: "gemini" };
+    }
+
+    lastStatus = response.status;
+    lastErrText = await response.text();
+    // Only fall back to next model on rate-limit/quota (429) or model-not-found (404)
+    if (response.status !== 429 && response.status !== 404) {
+      throw new Error(`Gemini API error (${response.status}): ${lastErrText}`);
+    }
   }
 
-  const data = await response.json();
-  const rawText: string =
-    data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
-  return { rawText, providerUsed: "gemini" };
+  throw new Error(`Gemini API error (${lastStatus}): ${lastErrText}`);
 }
 
 async function callOllama(
