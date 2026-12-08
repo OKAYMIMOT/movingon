@@ -203,15 +203,15 @@ async function callOpenRouter(
   }
   const visionModels = [
     process.env.OPENROUTER_VISION_MODEL,
-    "google/gemma-3-27b-it:free",
-    "qwen/qwen2.5-vl-72b-instruct:free",
-    "meta-llama/llama-3.2-11b-vision-instruct:free",
-    "nvidia/nemotron-nano-12b-v2-vl:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "google/gemma-4-31b-it:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "meta/muse-ember-1.1:free",
   ].filter(Boolean) as string[];
   const textModels = [
     process.env.OPENROUTER_TEXT_MODEL,
-    "google/gemma-3-27b-it:free",
-    "meta-llama/llama-3.3-70b-instruct:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "google/gemma-4-31b-it:free",
   ].filter(Boolean) as string[];
   const models = opts.imageBase64 ? visionModels : textModels;
 
