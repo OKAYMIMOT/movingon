@@ -170,7 +170,7 @@ export default function PortalPage() {
       const { removeBackground } = await import("@imgly/background-removal");
       const srcBlob = await (await fetch(imageUrl)).blob();
       const cutoutBlob = await removeBackground(srcBlob, {
-        model: "isnet",
+        model: "isnet_quint8",
       });
       const cutoutUrl = URL.createObjectURL(cutoutBlob);
 
@@ -323,26 +323,54 @@ export default function PortalPage() {
     }
   }
 
+  const studioProcessedIdsRef = useRef<Set<number>>(new Set());
+
+  async function ensureStudioBackdrop(item: InventoryItem): Promise<string | undefined> {
+    if (!item.image_url) return item.image_url;
+    if (studioProcessedIdsRef.current.has(item.id)) return item.image_url;
+    studioProcessedIdsRef.current.add(item.id);
+
+    setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "polishing_photo" }));
+    const studioImage = await removeBackgroundAndComposite(item.image_url);
+    if (studioImage) {
+      setOriginalPhotos((prev) =>
+        prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
+      );
+      setItems((prev) => {
+        const updated = prev.map((it) =>
+          it.id === item.id ? { ...it, image_url: studioImage } : it
+        );
+        itemsRef.current = updated;
+        return updated;
+      });
+      return studioImage;
+    }
+    handleStudioBlurPhoto(item);
+    return item.image_url;
+  }
+
+  // Automatically remove backgrounds & apply contrasting studio backdrops on Step 2 (Review)
+  useEffect(() => {
+    if (step !== "review") return;
+    const toStudio = items.filter(
+      (i) => i.image_url && !studioProcessedIdsRef.current.has(i.id)
+    );
+    if (toStudio.length === 0) return;
+
+    (async () => {
+      for (const item of toStudio) {
+        await ensureStudioBackdrop(item);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, items.length]);
+
   async function autoPrepareSellItem(item: InventoryItem) {
     let bestImage = item.image_url;
 
     // 1. Automatically separate subject & replace background with contrasting studio color ($0 on-device AI)
-    if (bestImage) {
-      setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "polishing_photo" }));
-      const studioImage = await removeBackgroundAndComposite(bestImage);
-      if (studioImage) {
-        setOriginalPhotos((prev) =>
-          prev[item.id] ? prev : { ...prev, [item.id]: bestImage! }
-        );
-        bestImage = studioImage;
-        setItems((prev) =>
-          prev.map((it) =>
-            it.id === item.id ? { ...it, image_url: bestImage } : it
-          )
-        );
-      } else {
-        handleStudioBlurPhoto(item);
-      }
+    if (bestImage && !studioProcessedIdsRef.current.has(item.id)) {
+      bestImage = await ensureStudioBackdrop(item);
     }
 
     // 2. Automatically generate scroll-stopping Marketplace title & description
@@ -958,6 +986,91 @@ export default function PortalPage() {
     }
   }
 
+  function normalizeItemTokens(name: string): string[] {
+    const synonyms: Record<string, string> = {
+      couch: "sofa",
+      loveseat: "sofa",
+      sectional: "sofa",
+      television: "tv",
+      armchair: "chair",
+      recliner: "chair",
+      stool: "chair",
+      nightstand: "table",
+      endtable: "table",
+      sidetable: "table",
+      bookcase: "bookshelf",
+      shelf: "bookshelf",
+      cupboard: "cabinet",
+      credenza: "cabinet",
+      sideboard: "cabinet",
+      chest: "dresser",
+      bureau: "dresser",
+      carpet: "rug",
+      earbuds: "headphones",
+      headset: "headphones",
+      laptop: "computer",
+      notebook: "computer",
+    };
+    const stopWords = new Set([
+      "a", "an", "the", "of", "with", "and", "in", "on", "for", "set", "pair",
+      "modern", "vintage", "classic", "mid", "century", "minimalist", "sleek",
+      "rustic", "contemporary", "antique", "small", "medium", "large", "tall",
+      "short", "mini", "portable", "compact", "round", "square", "rectangular",
+      "oval", "wooden", "wood", "oak", "walnut", "pine", "metal", "steel",
+      "iron", "brass", "chrome", "plastic", "glass", "leather", "fabric",
+      "velvet", "ceramic", "porcelain", "stone", "marble", "black", "white",
+      "brown", "gray", "grey", "beige", "tan", "cream", "ivory", "silver",
+      "gold", "blue", "red", "green", "yellow", "dark", "light", "clear",
+      "painted", "stained", "upholstered", "framed", "decorative", "electric",
+      "wireless", "smart", "digital", "stainless", "padded", "folding",
+    ]);
+    return name
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((t) => t.length > 1 && !stopWords.has(t))
+      .map((t) => {
+        const singular = t.endsWith("s") && t.length > 3 ? t.slice(0, -1) : t;
+        return synonyms[singular] || singular;
+      });
+  }
+
+  function findMatchingItemIndex(
+    list: InventoryItem[],
+    detectedName: string,
+    detectedCategory?: string | null
+  ): number {
+    const exactKey = detectedName.trim().toLowerCase();
+    const exactIdx = list.findIndex((p) => p.name.trim().toLowerCase() === exactKey);
+    if (exactIdx !== -1) return exactIdx;
+
+    const detTokens = normalizeItemTokens(detectedName);
+    if (detTokens.length === 0) return -1;
+    const detHead = detTokens[detTokens.length - 1];
+    const detSet = new Set(detTokens);
+    const detCat = (detectedCategory || "").trim().toLowerCase();
+
+    for (let i = 0; i < list.length; i++) {
+      const existing = list[i];
+      const exTokens = normalizeItemTokens(existing.name);
+      if (exTokens.length === 0) continue;
+      const exHead = exTokens[exTokens.length - 1];
+      const exCat = (existing.category || "").trim().toLowerCase();
+
+      // Same core object noun (e.g. "Brown Leather Sofa" vs "Modern Grey Couch")
+      if (detHead === exHead && (!detCat || !exCat || detCat === exCat)) {
+        return i;
+      }
+      // Strong keyword overlap (>= 50% of the shorter token set)
+      const overlap = exTokens.filter((t) => detSet.has(t)).length;
+      const minLen = Math.min(detTokens.length, exTokens.length);
+      if (minLen > 0 && overlap / minLen >= 0.5) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   async function processQueuedFrame(job: {
     hiResCanvas: HTMLCanvasElement;
     aiImageBase64: string;
@@ -1030,15 +1143,21 @@ export default function PortalPage() {
 
         const frameQuality =
           sharpness * Math.min(0.65, areaRatio) * edgePenalty * centerBonus;
-        const key = detected.name.trim().toLowerCase();
-        const existingIdx = nextItems.findIndex(
-          (p) => p.name.trim().toLowerCase() === key
+        const existingIdx = findMatchingItemIndex(
+          nextItems,
+          detected.name,
+          detected.category
         );
+        const key =
+          existingIdx !== -1
+            ? nextItems[existingIdx].name.trim().toLowerCase()
+            : detected.name.trim().toLowerCase();
 
         if (existingIdx !== -1) {
           const prevQuality = itemFrameQualityRef.current[key] ?? 0;
           if (frameQuality > prevQuality * 1.03) {
             const betterPhoto = cropItemFromCanvas(canvas, detected.box_2d);
+            studioProcessedIdsRef.current.delete(nextItems[existingIdx].id);
             nextItems[existingIdx] = {
               ...nextItems[existingIdx],
               image_url: betterPhoto,
@@ -1047,7 +1166,7 @@ export default function PortalPage() {
             upgradedCount += 1;
             confirmedBoxes.push({
               id: `${detected.name}-up-${Date.now()}`,
-              label: `✓ Better photo · ${detected.name}`,
+              label: `✓ Better photo · ${nextItems[existingIdx].name}`,
               box: validBox,
               confirmed: true,
             });

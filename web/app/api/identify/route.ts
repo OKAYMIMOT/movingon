@@ -21,8 +21,8 @@ export async function POST(req: NextRequest) {
 Rules:
 - Focus on the main item(s) clearly visible in view that would make a good Marketplace listing photo.
 - Skip barely-visible cut-off edges, distant background clutter, walls, floors, ceilings, windows, trash, or blurry blobs.
-- Never guess a brand unless text/logo is clearly legible; otherwise use a clean generic name.
-- Already-detected: ${JSON.stringify(existingNames)}. Prioritize new items; only repeat an existing exact "name" if it is framed more cleanly now.
+- Never guess a brand unless text/logo is clearly legible; otherwise use a clean, simple canonical name (e.g. "Floor Lamp", "Office Chair", "Coffee Table").
+- DEDUPLICATION (CRITICAL): Already-detected items: ${JSON.stringify(existingNames)}. If an item in view is the SAME physical object as an already-detected item (even from a new angle), you MUST reuse its EXACT "name" from the list — NEVER invent a slightly different name for the same item.
 Return ONLY a JSON array of objects:
 [{"name":"string","category":"Furniture|Electronics|Lighting|Decor|Appliances|Tools|General","condition":"new|like_new|good|fair|poor","estimated_value":integer_fast_sell_usd,"confidence_score":0.65_to_0.99,"disposition":"sell|keep|remove","box_2d":[ymin,xmin,ymax,xmax]}]
 If none, return [].`;
