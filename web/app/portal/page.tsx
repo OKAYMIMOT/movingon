@@ -1443,6 +1443,7 @@ export default function PortalPage() {
       }));
       setListings(generated);
       setOrdersPlaced(true);
+      schedulePostedPhotoCleanup(sellItems.map((i) => i.id));
       return;
     }
 
@@ -1459,9 +1460,31 @@ export default function PortalPage() {
       }
       setListings(await listListings(token, property.id));
       setOrdersPlaced(true);
+      schedulePostedPhotoCleanup(sellItems.map((i) => i.id));
     } catch (err) {
       setError((err as Error).message);
     }
+  }
+
+  function schedulePostedPhotoCleanup(postedItemIds: number[]) {
+    if (postedItemIds.length === 0) return;
+    const idSet = new Set(postedItemIds);
+    window.setTimeout(() => {
+      setItems((prev) => {
+        const next = prev.map((it) =>
+          idSet.has(it.id) ? { ...it, image_url: undefined } : it
+        );
+        itemsRef.current = next;
+        return next;
+      });
+      setOriginalPhotos((prev) => {
+        const next = { ...prev };
+        postedItemIds.forEach((id) => {
+          delete next[id];
+        });
+        return next;
+      });
+    }, 30_000);
   }
 
   async function handleBookJunkProvider(provider: ServiceProvider) {

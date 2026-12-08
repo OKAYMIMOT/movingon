@@ -71,6 +71,31 @@ def publish_listing_to_marketplace(listing_id: int) -> dict:
         listing.external_url = listing.external_url or result["external_url"]
         listing.status = "published"
         db.commit()
+
+        # Auto-delete stored item photo 5 minutes after marketplace publish
+        if listing.item_id is not None:
+            cleanup_item_photo.apply_async(args=[listing.item_id], countdown=300)
+
         return {"status": "published", "listing_id": listing_id, "platform": listing.platform}
+    finally:
+        db.close()
+
+
+@celery_app.task(name="movingon.cleanup_item_photo")
+def cleanup_item_photo(item_id: int) -> dict:
+    """Delete an InventoryItem's stored photo from S3/R2 shortly after marketplace posting."""
+    from app.models import InventoryItem
+    from app.storage import delete_object_by_url
+
+    db = SessionLocal()
+    try:
+        item = db.scalar(select(InventoryItem).where(InventoryItem.id == item_id))
+        if item is None or not item.image_url:
+            return {"status": "skipped", "item_id": item_id}
+
+        deleted = delete_object_by_url(item.image_url)
+        item.image_url = None
+        db.commit()
+        return {"status": "deleted" if deleted else "cleared", "item_id": item_id}
     finally:
         db.close()
