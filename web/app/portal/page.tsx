@@ -336,6 +336,7 @@ export default function PortalPage() {
   const studioProcessedIdsRef = useRef<Set<number>>(new Set());
   const deletedIdsRef = useRef<Set<number>>(new Set());
   const itemVisualSigRef = useRef<Record<number, Uint8Array>>({});
+  const itemCapturedAtRef = useRef<Record<number, number>>({});
 
   function computeCanvasVisualSig(canvas: HTMLCanvasElement): Uint8Array {
     const sw = 16;
@@ -803,8 +804,8 @@ export default function PortalPage() {
     const [ymin, xmin, ymax, xmax] = box;
     const w = sourceCanvas.width;
     const h = sourceCanvas.height;
-    const padX = (xmax - xmin) * 0.14;
-    const padY = (ymax - ymin) * 0.14;
+    const padX = (xmax - xmin) * 0.22;
+    const padY = (ymax - ymin) * 0.22;
     const sx = Math.max(0, Math.round(((xmin - padX) / 1000) * w));
     const sy = Math.max(0, Math.round(((ymin - padY) / 1000) * h));
     const ex = Math.min(w, Math.round(((xmax + padX) / 1000) * w));
@@ -1031,7 +1032,7 @@ export default function PortalPage() {
     return diffSum / nextSig.length >= 3.5;
   }
 
-  const MAX_CONCURRENT_SCANS = 3;
+  const MAX_CONCURRENT_SCANS = 2;
 
   function updateQueuedCount() {
     const total = frameQueueRef.current.length + activeWorkersRef.current;
@@ -1176,6 +1177,17 @@ export default function PortalPage() {
       const detCat = (detectedCategory || "").trim().toLowerCase();
       const exCat = (existing.category || "").trim().toLowerCase();
       if (minLen >= 1 && overlap === minLen && (!detCat || !exCat || detCat === exCat)) {
+        return i;
+      }
+      // Time-window same-object merge: if same head noun in same category within 10s, it's the same physical item from a parallel worker
+      const detHead = detTokens[detTokens.length - 1];
+      const exHead = exTokens[exTokens.length - 1];
+      const capturedAt = itemCapturedAtRef.current[existing.id] ?? 0;
+      if (
+        detHead === exHead &&
+        (!detCat || !exCat || detCat === exCat) &&
+        Date.now() - capturedAt < 10_000
+      ) {
         return i;
       }
       // High Jaccard similarity (>= 0.67)
@@ -1340,6 +1352,7 @@ export default function PortalPage() {
           nextItems.reduce((max, it) => Math.max(max, it.id), 0) + 1;
         itemFrameQualityRef.current[key] = frameQuality;
         itemVisualSigRef.current[newId] = cropSig;
+        itemCapturedAtRef.current[newId] = Date.now();
         addedCount += 1;
         confirmedBoxes.push({
           id: `${detected.name}-${Date.now()}`,

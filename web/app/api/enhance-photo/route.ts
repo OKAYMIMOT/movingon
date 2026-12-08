@@ -34,7 +34,7 @@ STRICT RULES:
    - If the item is dark, black, brown, green, or richly colored -> use a crisp, bright warm off-white or soft light-gray backdrop (#F4F3EF).
    - If the item is white, cream, silver, or very light-colored -> use a clean medium-dark slate/warm charcoal backdrop (#3B4248) so the light edges stand out sharply.
 4. LIGHTING & SHADOW: Add a soft, realistic grounded contact shadow directly beneath the item so it looks natural and three-dimensional, with balanced daylight exposure and sharp focus.
-5. FRAMING: Center the full item cleanly in a 1:1 square product photo with generous breathing room, no text, no watermarks, and no borders.`;
+5. FRAMING (NO CUT-OFFS): NEVER crop, clip, or cut off ANY part of the "${itemName}" (keep all legs, corners, handles, lamp shades, and edges 100% intact). Zoom out slightly if needed so the ENTIRE item fits comfortably centered inside the 1:1 square frame with at least 12% clean studio margin on all 4 sides, no text, no watermarks, and no borders.`;
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
