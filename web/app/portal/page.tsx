@@ -89,10 +89,7 @@ export default function PortalPage() {
     "Facebook Marketplace",
     "eBay",
   ]);
-  const [selectedDates, setSelectedDates] = useState<string[]>([
-    "2026-12-10",
-    "2026-12-12",
-  ]);
+  const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => {
     const suffix = h >= 12 ? "pm" : "am";
     const h12 = h % 12 === 0 ? 12 : h % 12;
