@@ -1,0 +1,122 @@
+import { NextRequest, NextResponse } from "next/server";
+import { cleanJsonText } from "../../../lib/aiProvider";
+
+export async function POST(req: NextRequest) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return NextResponse.json(
+      { error: "GEMINI_API_KEY is not configured" },
+      { status: 500 }
+    );
+  }
+
+  try {
+    const { imageBase64, itemName = "item", category = "General" } =
+      (await req.json()) as {
+        imageBase64?: string;
+        itemName?: string;
+        category?: string;
+      };
+
+    if (!imageBase64) {
+      return NextResponse.json(
+        { error: "imageBase64 is required" },
+        { status: 400 }
+      );
+    }
+
+    const mimeMatch = imageBase64.match(/^data:(image\/\w+);base64,/);
+    const mimeType = mimeMatch?.[1] || "image/jpeg";
+    const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
+
+    const prompt = `You are an expert estate appraiser and resale market researcher.
+Carefully inspect this photo of "${itemName}" (Category: ${category}).
+1. Look closely for ANY text, artist signature, poster title, edition number, brand logo, model number, maker's mark, or collectible/vintage/designer details.
+2. Use Google Search to check real current secondary-market sold prices (eBay Sold, Heritage Auctions, 1stDibs, Chairish, Reverb, Facebook Marketplace) for this EXACT item or closest authentic comparable.
+3. If this appears to be a collectible, signed print, original movie/concert poster, antique, luxury item, or designer piece, reflect its TRUE average market value (even if $500, $2,000, or $5,000+) — do NOT default to generic $20-$30 thrift-store prices.
+
+Return ONLY valid JSON (no markdown fences):
+{
+  "estimated_value": integer_average_market_usd,
+  "price_range": "e.g. $4,200 - $5,500",
+  "note": "brief 1-sentence comp explanation (max 14 words)",
+  "is_collectible": boolean,
+  "refined_name": "more accurate Marketplace title if brand/artist/model is identified, else same name"
+}`;
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                {
+                  inline_data: {
+                    mime_type: mimeType,
+                    data: base64Data,
+                  },
+                },
+              ],
+            },
+          ],
+          tools: [{ google_search: {} }],
+          generationConfig: {
+            temperature: 0.15,
+          },
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      const errText = await response.text();
+      return NextResponse.json(
+        { error: `Price check failed (${response.status})`, details: errText },
+        { status: 502 }
+      );
+    }
+
+    const data = await response.json();
+    const parts = (data?.candidates?.[0]?.content?.parts ?? []) as Array<{
+      text?: string;
+    }>;
+    const rawText = parts.map((p) => p.text || "").join("\n").trim();
+
+    let parsed: {
+      estimated_value?: number;
+      price_range?: string;
+      note?: string;
+      is_collectible?: boolean;
+      refined_name?: string;
+    } = {};
+    try {
+      const cleaned = cleanJsonText(rawText);
+      const start = cleaned.indexOf("{");
+      const end = cleaned.lastIndexOf("}");
+      const jsonSlice =
+        start !== -1 && end !== -1 ? cleaned.slice(start, end + 1) : cleaned;
+      parsed = JSON.parse(jsonSlice);
+    } catch {
+      return NextResponse.json(
+        { error: "Could not parse appraisal response", rawText },
+        { status: 502 }
+      );
+    }
+
+    return NextResponse.json({
+      estimated_value: Math.max(0, Math.round(Number(parsed.estimated_value) || 0)),
+      price_range: parsed.price_range || "",
+      note: parsed.note || "",
+      is_collectible: Boolean(parsed.is_collectible),
+      refined_name: parsed.refined_name || itemName,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Unknown error" },
+      { status: 500 }
+    );
+  }
+}

@@ -21,6 +21,7 @@ export async function POST(req: NextRequest) {
 Rules:
 - ALWAYS identify small or medium items if they are clearly visible in the foreground or center of the frame.
 - Skip walls, floors, ceilings, windows, trash, or blurry unidentifiable blobs.
+- PRICING: Estimate the realistic AVERAGE secondary-market resale value in USD (eBay Sold / Facebook Marketplace / 1stDibs / Heritage Auctions). Pay close attention to collectibles, framed art/posters, vintage cameras, designer furniture, and high-end electronics — NEVER underprice rare or collectible pieces as generic $20-$30 decor.
 - TITLES: Write a crisp, accurate, buyer-friendly Marketplace title (2-5 words, Title Case) combining visible color/material + exact item type (e.g. "Walnut Wood Coffee Table", "Stainless Steel Air Fryer", "Black Mesh Office Chair", "Brass Tripod Floor Lamp", "Cream Embroidered Throw Pillow"). Never guess unreadable brands, and never use vague labels like "Decor" or "Item".
 - DEDUPLICATION (CRITICAL): Already-detected items: ${JSON.stringify(existingNames)}. If an item in view is the SAME physical object as one in the list (even from a new angle), you MUST reuse its EXACT "name" from the list so we upgrade its photo instead of creating a duplicate. Do NOT merge genuinely different items.
 Return ONLY a JSON array of objects:

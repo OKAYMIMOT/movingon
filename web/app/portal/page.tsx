@@ -819,10 +819,78 @@ export default function PortalPage() {
     );
   }
 
+  const [priceCheckLoadingId, setPriceCheckLoadingId] = useState<number | null>(null);
+  const [priceNotes, setPriceNotes] = useState<
+    Record<number, { range?: string; note?: string; collectible?: boolean }>
+  >({});
+
   function handleDeleteItem(itemId: number) {
     deletedIdsRef.current.add(itemId);
     setItems((prev) => {
       const next = prev.filter((it) => it.id !== itemId);
+      itemsRef.current = next;
+      return next;
+    });
+  }
+
+  async function handleVerifyPrice(item: InventoryItem) {
+    const srcImage = originalPhotos[item.id] || item.image_url;
+    if (!srcImage) return;
+    setPriceCheckLoadingId(item.id);
+    try {
+      const res = await fetch("/api/price-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: srcImage,
+          itemName: item.name,
+          category: item.category || "General",
+        }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        estimated_value?: number;
+        price_range?: string;
+        note?: string;
+        is_collectible?: boolean;
+        refined_name?: string;
+      };
+      if (typeof data.estimated_value === "number" && data.estimated_value > 0) {
+        setItems((prev) => {
+          const next = prev.map((it) =>
+            it.id === item.id
+              ? {
+                  ...it,
+                  estimated_value: data.estimated_value!,
+                  name: data.refined_name || it.name,
+                }
+              : it
+          );
+          itemsRef.current = next;
+          return next;
+        });
+      }
+      setPriceNotes((prev) => ({
+        ...prev,
+        [item.id]: {
+          range: data.price_range,
+          note: data.note,
+          collectible: data.is_collectible,
+        },
+      }));
+    } catch {
+      // ignore network error
+    } finally {
+      setPriceCheckLoadingId(null);
+    }
+  }
+
+  function handleUpdateItemPrice(itemId: number, raw: string) {
+    const parsed = Math.max(0, Math.round(Number(raw.replace(/[^0-9.]/g, "")) || 0));
+    setItems((prev) => {
+      const next = prev.map((it) =>
+        it.id === itemId ? { ...it, estimated_value: parsed } : it
+      );
       itemsRef.current = next;
       return next;
     });
@@ -2274,36 +2342,102 @@ export default function PortalPage() {
                     )}
                     <div>
                       <strong>{item.name}</strong>
-                      <div className="mo-muted" style={{ marginBottom: 6 }}>
-                        {item.category} · Est. ${item.estimated_value ?? 0}
-                      </div>
-                      <label
-                        className="mo-btn mo-btn-secondary"
+                      <div
+                        className="mo-muted"
                         style={{
-                          display: "inline-flex",
+                          display: "flex",
                           alignItems: "center",
-                          gap: 4,
-                          padding: "4px 11px",
-                          fontSize: 11,
-                          cursor: "pointer",
+                          gap: 6,
+                          marginBottom: 6,
+                          flexWrap: "wrap",
                         }}
                       >
-                        Retake
+                        <span>{item.category} · Est. $</span>
                         <input
-                          type="file"
-                          accept="image/*"
-                          capture="environment"
-                          style={{ display: "none" }}
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              studioProcessedIdsRef.current.delete(item.id);
-                              handleRetakeItemPhoto(item.id, file);
-                            }
-                            e.currentTarget.value = "";
+                          type="number"
+                          min={0}
+                          value={item.estimated_value ?? 0}
+                          onChange={(e) => handleUpdateItemPrice(item.id, e.target.value)}
+                          aria-label={`Price for ${item.name}`}
+                          style={{
+                            width: 74,
+                            padding: "2px 6px",
+                            border: "1px solid #e2e2df",
+                            borderRadius: 8,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: "#111111",
+                            background: "#fafaf9",
                           }}
                         />
-                      </label>
+                        {priceNotes[item.id]?.collectible && (
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              background: "#fef3c7",
+                              color: "#92400e",
+                              padding: "2px 7px",
+                              borderRadius: 999,
+                            }}
+                          >
+                            Collectible
+                          </span>
+                        )}
+                      </div>
+                      {priceNotes[item.id]?.note && (
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: "#52525b",
+                            marginBottom: 6,
+                            maxWidth: 230,
+                          }}
+                        >
+                          {priceNotes[item.id]?.range ? `${priceNotes[item.id]?.range} · ` : ""}
+                          {priceNotes[item.id]?.note}
+                        </div>
+                      )}
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <label
+                          className="mo-btn mo-btn-secondary"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "4px 11px",
+                            fontSize: 11,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Retake
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            style={{ display: "none" }}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                studioProcessedIdsRef.current.delete(item.id);
+                                handleRetakeItemPhoto(item.id, file);
+                              }
+                              e.currentTarget.value = "";
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="mo-btn mo-btn-secondary"
+                          style={{ padding: "4px 11px", fontSize: 11 }}
+                          disabled={priceCheckLoadingId === item.id}
+                          onClick={() => void handleVerifyPrice(item)}
+                        >
+                          {priceCheckLoadingId === item.id
+                            ? "Checking..."
+                            : "Verify Price"}
+                        </button>
+                      </div>
                     </div>
                   </div>
                   <div className="mo-seg">
