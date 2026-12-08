@@ -927,7 +927,7 @@ export default function PortalPage() {
     return diffSum / nextSig.length >= 3.5;
   }
 
-  const MAX_CONCURRENT_SCANS = 3;
+  const MAX_CONCURRENT_SCANS = 4;
 
   function updateQueuedCount() {
     const total = frameQueueRef.current.length + activeWorkersRef.current;
@@ -1056,25 +1056,24 @@ export default function PortalPage() {
 
     const detTokens = normalizeItemTokens(detectedName);
     if (detTokens.length === 0) return -1;
-    const detHead = detTokens[detTokens.length - 1];
     const detSet = new Set(detTokens);
-    const detCat = (detectedCategory || "").trim().toLowerCase();
+    const detNorm = [...detSet].sort().join(" ");
 
     for (let i = 0; i < list.length; i++) {
       const existing = list[i];
       const exTokens = normalizeItemTokens(existing.name);
       if (exTokens.length === 0) continue;
-      const exHead = exTokens[exTokens.length - 1];
-      const exCat = (existing.category || "").trim().toLowerCase();
+      const exSet = new Set(exTokens);
+      const exNorm = [...exSet].sort().join(" ");
 
-      // Same core object noun (e.g. "Brown Leather Sofa" vs "Modern Grey Couch")
-      if (detHead === exHead && (!detCat || !exCat || detCat === exCat)) {
+      // Exact normalized match (e.g. "Black Office Chair" === "Modern Office Chair")
+      if (detNorm === exNorm) {
         return i;
       }
-      // Strong keyword overlap (>= 50% of the shorter token set)
-      const overlap = exTokens.filter((t) => detSet.has(t)).length;
-      const minLen = Math.min(detTokens.length, exTokens.length);
-      if (minLen > 0 && overlap / minLen >= 0.5) {
+      // High Jaccard similarity (>= 0.75) so distinct items like "Coffee Table" vs "Coffee Maker" or "Desk Lamp" vs "Floor Lamp" are NEVER merged
+      const overlap = [...exSet].filter((t) => detSet.has(t)).length;
+      const union = new Set([...detSet, ...exSet]).size;
+      if (union > 0 && overlap / union >= 0.75) {
         return i;
       }
     }
@@ -1136,8 +1135,8 @@ export default function PortalPage() {
           const bw = xmax - xmin;
           const bh = ymax - ymin;
           areaRatio = (bw * bh) / 1_000_000;
-          // Only skip tiny noise; allow small and medium items to be captured cleanly
-          if (bw < 45 || bh < 45 || areaRatio < 0.004) {
+          // Allow small, medium, and large items; only skip tiny 1-2% noise
+          if (bw < 30 || bh < 30 || areaRatio < 0.002) {
             continue;
           }
           // Softly penalize edge-clipped shots so cleaner uncropped views win on re-capture, without blocking detection
@@ -1165,7 +1164,7 @@ export default function PortalPage() {
 
         if (existingIdx !== -1) {
           const prevQuality = itemFrameQualityRef.current[key] ?? 0;
-          if (frameQuality > prevQuality * 1.03) {
+          if (frameQuality > prevQuality * 1.02) {
             const betterPhoto = cropItemFromCanvas(canvas, detected.box_2d);
             studioProcessedIdsRef.current.delete(nextItems[existingIdx].id);
             nextItems[existingIdx] = {
@@ -1219,27 +1218,29 @@ export default function PortalPage() {
         setItems(nextItems);
       }
       if (confirmedBoxes.length > 0) {
-        confirmedUntilRef.current = Date.now() + 1400;
+        confirmedUntilRef.current = Date.now() + 1100;
         setScanBoxes(confirmedBoxes);
-        if (addedCount > 0) {
+        if (addedCount > 0 || upgradedCount > 0) {
           setScanPhase("captured");
-          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-            navigator.vibrate(40);
+          if (addedCount > 0 && typeof navigator !== "undefined" && "vibrate" in navigator) {
+            navigator.vibrate(30);
           }
           const latestItem = nextItems[nextItems.length - 1];
           const priceTag =
             latestItem?.estimated_value && latestItem.estimated_value > 0
-              ? ` ($${latestItem.estimated_value})`
+              ? ` · $${latestItem.estimated_value}`
               : "";
           setCaptureToast(
             addedCount > 1
-              ? `✓ Captured ${addedCount} items — Move to next`
-              : `✓ ${latestItem?.name || "Item"}${priceTag} — Move to next`
+              ? `✓ Saved ${addedCount} items`
+              : addedCount === 1
+                ? `✓ ${latestItem?.name || "Item"}${priceTag}`
+                : confirmedBoxes[0].label
           );
           window.setTimeout(() => {
             setCaptureToast(null);
             setScanPhase((prev) => (prev === "captured" ? "ready" : prev));
-          }, 1500);
+          }, 1100);
         } else {
           setScanPhase("ready");
         }
@@ -1881,11 +1882,11 @@ export default function PortalPage() {
                       ? captureToast
                       : scanPhase === "blurry"
                         ? "Hold steady"
-                        : queuedCount > 0
-                          ? `Walk slowly · ${items.length} saved · ${queuedCount} analyzing`
-                          : items.length > 0
-                            ? `Walk slowly · ${items.length} saved`
-                            : "Walk slowly around the room"}
+                        : items.length > 0
+                          ? `${items.length} saved${queuedCount > 0 ? " · scanning" : ""}`
+                          : queuedCount > 0
+                            ? "Scanning..."
+                            : "Ready"}
               </div>
               {cameraError && (
                 <div

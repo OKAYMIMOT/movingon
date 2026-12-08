@@ -17,12 +17,12 @@ export async function POST(req: NextRequest) {
 
     const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
 
-    const prompt = `Identify up to 4 clear, recognizable household/estate items that the camera is focused on (both large items like furniture/TVs/appliances AND small/medium items like electronics, tools, lamps, kitchenware, decor, bags, collectibles).
+    const prompt = `Identify up to 6 clear, recognizable household/estate items visible in this frame — include ALL sizes: large (furniture, TVs, appliances), medium (chairs, lamps, microwaves, coffee makers, speakers, decor), AND small items (tools, electronics, headphones, watches, kitchen gadgets, collectibles, bags, shoes) especially when the camera is pointed at them.
 Rules:
-- Focus on the main item(s) clearly visible in view that would make a good Marketplace listing photo.
-- Skip barely-visible cut-off edges, distant background clutter, walls, floors, ceilings, windows, trash, or blurry blobs.
-- Never guess a brand unless text/logo is clearly legible; otherwise use a clean, simple canonical name (e.g. "Floor Lamp", "Office Chair", "Coffee Table").
-- DEDUPLICATION (CRITICAL): Already-detected items: ${JSON.stringify(existingNames)}. If an item in view is the SAME physical object as an already-detected item (even from a new angle), you MUST reuse its EXACT "name" from the list — NEVER invent a slightly different name for the same item.
+- ALWAYS identify small or medium items if they are clearly visible in the foreground or center of the frame.
+- Skip walls, floors, ceilings, windows, trash, or blurry unidentifiable blobs.
+- Never guess a brand unless text/logo is clearly legible; otherwise use a clean, specific name (e.g. "Desk Lamp", "Coffee Table", "Air Fryer", "Bluetooth Speaker").
+- DEDUPLICATION: Already-detected items: ${JSON.stringify(existingNames)}. If an item in view is the EXACT SAME physical object as one in the list, reuse its EXACT "name" so we can upgrade its photo with a sharper frame. Do NOT merge distinct items (e.g. a Desk Lamp and a Floor Lamp are different items).
 Return ONLY a JSON array of objects:
 [{"name":"string","category":"Furniture|Electronics|Lighting|Decor|Appliances|Tools|General","condition":"new|like_new|good|fair|poor","estimated_value":integer_fast_sell_usd,"confidence_score":0.65_to_0.99,"disposition":"sell|keep|remove","box_2d":[ymin,xmin,ymax,xmax]}]
 If none, return [].`;
@@ -31,7 +31,7 @@ If none, return [].`;
       prompt,
       imageBase64: base64Data,
       temperature: 0.2,
-      maxOutputTokens: 450,
+      maxOutputTokens: 900,
     });
 
     let parsed: unknown[] = [];
