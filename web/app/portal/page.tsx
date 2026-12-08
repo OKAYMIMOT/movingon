@@ -479,24 +479,18 @@ export default function PortalPage() {
           skipped?: boolean;
         };
         if (!data.skipped && data.imageBase64) {
-          const faithful = await verifySubjectColorFidelity(
-            item.image_url,
-            data.imageBase64
+          setOriginalPhotos((prev) =>
+            prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
           );
-          if (faithful) {
-            setOriginalPhotos((prev) =>
-              prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
+          setItems((prev) => {
+            const updated = prev.map((it) =>
+              it.id === item.id ? { ...it, image_url: data.imageBase64 } : it
             );
-            setItems((prev) => {
-              const updated = prev.map((it) =>
-                it.id === item.id ? { ...it, image_url: data.imageBase64 } : it
-              );
-              itemsRef.current = updated;
-              return updated;
-            });
-            setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "ready" }));
-            return data.imageBase64;
-          }
+            itemsRef.current = updated;
+            return updated;
+          });
+          setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "ready" }));
+          return data.imageBase64;
         }
       }
     } catch {
