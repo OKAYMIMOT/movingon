@@ -348,10 +348,17 @@ export default function PortalPage() {
     if (!tctx) return sig;
     tctx.drawImage(canvas, 0, 0, sw, sh);
     const { data } = tctx.getImageData(0, 0, sw, sh);
+    let mean = 0;
+    const raw = new Float32Array(sw * sh);
     for (let i = 0; i < sw * sh; i++) {
-      sig[i] = Math.round(
-        data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114
-      );
+      const lum = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
+      raw[i] = lum;
+      mean += lum;
+    }
+    mean /= sw * sh;
+    // Brightness-normalized signature so moving to a new angle/lighting still matches the same item
+    for (let i = 0; i < sw * sh; i++) {
+      sig[i] = Math.max(0, Math.min(255, Math.round(raw[i] - mean + 128)));
     }
     return sig;
   }
@@ -379,10 +386,17 @@ export default function PortalPage() {
       tctx.drawImage(canvas, 0, 0, sw, sh);
     }
     const { data } = tctx.getImageData(0, 0, sw, sh);
+    let mean = 0;
+    const raw = new Float32Array(sw * sh);
     for (let i = 0; i < sw * sh; i++) {
-      sig[i] = Math.round(
-        data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114
-      );
+      const lum = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
+      raw[i] = lum;
+      mean += lum;
+    }
+    mean /= sw * sh;
+    // Brightness-normalized signature so moving to a new angle/lighting still matches the same item
+    for (let i = 0; i < sw * sh; i++) {
+      sig[i] = Math.max(0, Math.min(255, Math.round(raw[i] - mean + 128)));
     }
     return sig;
   }
@@ -990,10 +1004,17 @@ export default function PortalPage() {
     if (!tctx) return sig;
     tctx.drawImage(canvas, 0, 0, sw, sh);
     const { data } = tctx.getImageData(0, 0, sw, sh);
+    let mean = 0;
+    const raw = new Float32Array(sw * sh);
     for (let i = 0; i < sw * sh; i++) {
-      sig[i] = Math.round(
-        data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114
-      );
+      const lum = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
+      raw[i] = lum;
+      mean += lum;
+    }
+    mean /= sw * sh;
+    // Brightness-normalized signature so moving to a new angle/lighting still matches the same item
+    for (let i = 0; i < sw * sh; i++) {
+      sig[i] = Math.max(0, Math.min(255, Math.round(raw[i] - mean + 128)));
     }
     return sig;
   }
@@ -1149,10 +1170,17 @@ export default function PortalPage() {
       if (detNorm === exNorm) {
         return i;
       }
-      // High Jaccard similarity (>= 0.75) so distinct items like "Coffee Table" vs "Coffee Maker" or "Desk Lamp" vs "Floor Lamp" are NEVER merged
+      // Subset containment in same category (e.g. "Coffee Table" inside "Walnut Coffee Table")
       const overlap = [...exSet].filter((t) => detSet.has(t)).length;
+      const minLen = Math.min(detSet.size, exSet.size);
+      const detCat = (detectedCategory || "").trim().toLowerCase();
+      const exCat = (existing.category || "").trim().toLowerCase();
+      if (minLen >= 1 && overlap === minLen && (!detCat || !exCat || detCat === exCat)) {
+        return i;
+      }
+      // High Jaccard similarity (>= 0.67)
       const union = new Set([...detSet, ...exSet]).size;
-      if (union > 0 && overlap / union >= 0.75) {
+      if (union > 0 && overlap / union >= 0.67) {
         return i;
       }
     }
@@ -1258,14 +1286,17 @@ export default function PortalPage() {
         );
         // Visual perceptual deduplication: catch same physical object even if renamed differently
         if (existingIdx === -1) {
+          const detCat = (detected.category || "").trim().toLowerCase();
           for (let i = 0; i < nextItems.length; i++) {
+            const exCat = (nextItems[i].category || "").trim().toLowerCase();
+            if (detCat && exCat && detCat !== exCat) continue;
             const prevSig = itemVisualSigRef.current[nextItems[i].id];
             if (!prevSig || prevSig.length !== cropSig.length) continue;
             let diff = 0;
             for (let k = 0; k < cropSig.length; k++) {
               diff += Math.abs(cropSig[k] - prevSig[k]);
             }
-            if (diff / cropSig.length < 18) {
+            if (diff / cropSig.length < 22) {
               existingIdx = i;
               break;
             }

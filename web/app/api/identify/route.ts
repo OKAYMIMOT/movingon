@@ -21,8 +21,8 @@ export async function POST(req: NextRequest) {
 Rules:
 - ALWAYS identify small or medium items if they are clearly visible in the foreground or center of the frame.
 - Skip walls, floors, ceilings, windows, trash, or blurry unidentifiable blobs.
-- Never guess a brand unless text/logo is clearly legible; otherwise use a clean, specific name (e.g. "Desk Lamp", "Coffee Table", "Air Fryer", "Bluetooth Speaker").
-- DEDUPLICATION: Already-detected items: ${JSON.stringify(existingNames)}. If an item in view is the EXACT SAME physical object as one in the list, reuse its EXACT "name" so we can upgrade its photo with a sharper frame. Do NOT merge distinct items (e.g. a Desk Lamp and a Floor Lamp are different items).
+- TITLES: Write a crisp, accurate, buyer-friendly Marketplace title (2-5 words, Title Case) combining visible color/material + exact item type (e.g. "Walnut Wood Coffee Table", "Stainless Steel Air Fryer", "Black Mesh Office Chair", "Brass Tripod Floor Lamp", "Cream Embroidered Throw Pillow"). Never guess unreadable brands, and never use vague labels like "Decor" or "Item".
+- DEDUPLICATION (CRITICAL): Already-detected items: ${JSON.stringify(existingNames)}. If an item in view is the SAME physical object as one in the list (even from a new angle), you MUST reuse its EXACT "name" from the list so we upgrade its photo instead of creating a duplicate. Do NOT merge genuinely different items.
 Return ONLY a JSON array of objects:
 [{"name":"string","category":"Furniture|Electronics|Lighting|Decor|Appliances|Tools|General","condition":"new|like_new|good|fair|poor","estimated_value":integer_fast_sell_usd,"confidence_score":0.65_to_0.99,"disposition":"sell|keep|remove","box_2d":[ymin,xmin,ymax,xmax]}]
 If none, return [].`;
