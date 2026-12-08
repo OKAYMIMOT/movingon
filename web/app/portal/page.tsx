@@ -418,6 +418,48 @@ export default function PortalPage() {
     return union > 0 ? inter / union : 0;
   }
 
+  async function verifySubjectColorFidelity(
+    originalUrl: string,
+    enhancedUrl: string
+  ): Promise<boolean> {
+    const sampleCenterRgb = (url: string) =>
+      new Promise<[number, number, number] | null>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement("canvas");
+          c.width = 40;
+          c.height = 40;
+          const ctx = c.getContext("2d");
+          if (!ctx) return resolve(null);
+          ctx.drawImage(img, 0, 0, 40, 40);
+          // Sample inner 50% (the subject core, away from the replaced background)
+          const { data } = ctx.getImageData(10, 10, 20, 20);
+          let r = 0, g = 0, b = 0, n = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            r += data[i];
+            g += data[i + 1];
+            b += data[i + 2];
+            n++;
+          }
+          resolve(n > 0 ? [r / n, g / n, b / n] : null);
+        };
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+    const [origRgb, enhRgb] = await Promise.all([
+      sampleCenterRgb(originalUrl),
+      sampleCenterRgb(enhancedUrl),
+    ]);
+    if (!origRgb || !enhRgb) return true;
+    const diff =
+      (Math.abs(origRgb[0] - enhRgb[0]) +
+        Math.abs(origRgb[1] - enhRgb[1]) +
+        Math.abs(origRgb[2] - enhRgb[2])) /
+      3;
+    // Reject hallucinated recolor/redesigns if center subject color shifted drastically
+    return diff <= 62;
+  }
+
   async function ensureStudioBackdrop(item: InventoryItem): Promise<string | undefined> {
     if (!item.image_url || deletedIdsRef.current.has(item.id)) return item.image_url;
     if (studioProcessedIdsRef.current.has(item.id)) return item.image_url;
@@ -435,20 +477,29 @@ export default function PortalPage() {
       });
       if (deletedIdsRef.current.has(item.id)) return undefined;
       if (res.ok) {
-        const data = (await res.json()) as { imageBase64?: string };
-        if (data.imageBase64) {
-          setOriginalPhotos((prev) =>
-            prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
+        const data = (await res.json()) as {
+          imageBase64?: string;
+          skipped?: boolean;
+        };
+        if (!data.skipped && data.imageBase64) {
+          const faithful = await verifySubjectColorFidelity(
+            item.image_url,
+            data.imageBase64
           );
-          setItems((prev) => {
-            const updated = prev.map((it) =>
-              it.id === item.id ? { ...it, image_url: data.imageBase64 } : it
+          if (faithful) {
+            setOriginalPhotos((prev) =>
+              prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
             );
-            itemsRef.current = updated;
-            return updated;
-          });
-          setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "ready" }));
-          return data.imageBase64;
+            setItems((prev) => {
+              const updated = prev.map((it) =>
+                it.id === item.id ? { ...it, image_url: data.imageBase64 } : it
+              );
+              itemsRef.current = updated;
+              return updated;
+            });
+            setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "ready" }));
+            return data.imageBase64;
+          }
         }
       }
     } catch {

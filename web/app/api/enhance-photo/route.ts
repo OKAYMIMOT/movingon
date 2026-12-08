@@ -26,15 +26,16 @@ export async function POST(req: NextRequest) {
     const mimeType = mimeMatch?.[1] || "image/jpeg";
     const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
 
-    const prompt = `Separate the main subject ("${itemName}") cleanly from its original background and place it on a clean, contrasting studio backdrop for a high-converting Facebook Marketplace listing.
-STRICT RULES:
-1. SUBJECT INTEGRITY: Keep the EXACT "${itemName}" 100% unchanged and honest — preserve its exact shape, proportions, color, wood grain, fabric, labels, and any real wear or scratches so the buyer is never misled.
-2. COMPLETE BACKGROUND & HAND REMOVAL: Completely remove 100% of the original room, floor, walls, clutter, cords, surrounding furniture, and ANY human hands, fingers, or arms touching or holding the item.
-3. CONTRASTING STUDIO BACKGROUND COLOR: Replace the background with a clean, solid (or very subtle studio-lit) contrasting backdrop color that makes this specific item pop:
-   - If the item is dark, black, brown, green, or richly colored -> use a crisp, bright warm off-white or soft light-gray backdrop (#F4F3EF).
-   - If the item is white, cream, silver, or very light-colored -> use a clean medium-dark slate/warm charcoal backdrop (#3B4248) so the light edges stand out sharply.
-4. LIGHTING & SHADOW: Add a soft, realistic grounded contact shadow directly beneath the item so it looks natural and three-dimensional, with balanced daylight exposure and sharp focus.
-5. FRAMING (NO CUT-OFFS): NEVER crop, clip, or cut off ANY part of the "${itemName}" (keep all legs, corners, handles, lamp shades, and edges 100% intact). Zoom out slightly if needed so the ENTIRE item fits comfortably centered inside the 1:1 square frame with at least 12% clean studio margin on all 4 sides, no text, no watermarks, and no borders.`;
+    const prompt = `Edit this exact photograph by ONLY removing the background behind the real "${itemName}" and placing the exact original photographed "${itemName}" on a clean contrasting studio backdrop.
+NON-NEGOTIABLE HONESTY RULES:
+1. ZERO RECREATION / PIXEL-FAITHFUL ONLY: Keep the EXACT photographed "${itemName}" 100% identical in design, shape, drawers/hardware, color, finish, wood grain, fabric, labels, and wear. NEVER invent, redraw, redesign, recolor, or substitute a similar-looking item.
+2. REFUSE IF UNCLEAR: If the "${itemName}" in the photo is too blurry, heavily cut off, or cannot be cleanly isolated without inventing missing parts, DO NOT generate a fake replacement image — reply ONLY with the text "CANNOT_ISOLATE".
+3. BACKGROUND & HAND REMOVAL: Remove only the surrounding room, floor, walls, clutter, cords, and any human hands/fingers.
+4. CONTRASTING STUDIO BACKDROP: Place the exact real item on a clean solid studio backdrop:
+   - Dark/brown/colored item -> bright warm off-white (#F4F3EF).
+   - White/cream/silver/light item -> medium-dark slate charcoal (#3B4248).
+   Add a subtle natural contact shadow beneath it.
+5. NO CUT-OFFS: Keep 100% of the visible item uncropped with at least 12% clean studio margin on all 4 sides, no text, no watermarks, no borders.`;
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
@@ -72,9 +73,18 @@ STRICT RULES:
 
     const data = await response.json();
     const parts = (data?.candidates?.[0]?.content?.parts ?? []) as Array<{
+      text?: string;
       inlineData?: { mimeType?: string; data?: string };
       inline_data?: { mime_type?: string; data?: string };
     }>;
+
+    const textOut = parts.map((p) => p.text || "").join(" ").trim();
+    if (textOut.includes("CANNOT_ISOLATE")) {
+      return NextResponse.json({
+        skipped: true,
+        reason: "Photo unclear — kept original",
+      });
+    }
 
     const imgPart = parts.find((p) => p.inlineData?.data || p.inline_data?.data);
     const outData = imgPart?.inlineData?.data || imgPart?.inline_data?.data;
