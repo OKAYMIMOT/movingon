@@ -17,19 +17,18 @@ export async function POST(req: NextRequest) {
 
     const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
 
-    const prompt = `You are an estate-sale and moving-inventory AI assistant for Facebook Marketplace / Craigslist / OfferUp.
-Analyze this camera frame and identify ONLY clear, prominent, high-value sellable or movable items that are well-framed and mostly in view (e.g., furniture, TVs, appliances, bicycles, instruments, larger lamps/decor, or a single smaller item ONLY if the user is framing it clearly up close as the main subject).
+    const prompt = `You are a fast, smart estate-sale and moving-inventory AI assistant for Facebook Marketplace / Craigslist / OfferUp.
+Analyze this camera frame and identify ALL clear, recognizable items in view — BOTH large items (furniture, TVs, appliances, bicycles, instruments, rugs) AND smaller/medium items (electronics, headphones, speakers, kitchen gadgets, tools, lamps, decor, collectibles, shoes, bags, sports gear, cameras, etc.).
 
-STRICT FILTERING RULES:
-- IGNORE small background clutter, knick-knacks, cups, mugs, bottles, remotes, cables, loose papers, books, pillows, or tiny objects in the background.
-- IGNORE blurry, heavily obscured, or mostly cut-off items.
-- BRANDS: NEVER guess, assume, or invent a brand name (e.g., IKEA, Sony, West Elm, Samsung) unless the brand logo or text is unmistakably, clearly legible in the photo. It is much better to use a clean, accurate generic description (e.g., "Wood Dining Table", "Black Office Chair", "Floor Lamp") than to guess a wrong brand.
-- Only return items that occupy a clear, substantial portion of the frame (at least ~15% of the frame width/height) and would make a good standalone Marketplace listing photo.
+FILTERING RULES:
+- DO capture small and medium items whenever they are recognizable and clearly visible — do not skip them just because they are small.
+- ONLY ignore walls, floors, ceilings, windows, literal trash, or completely blurry unidentifiable shapes.
+- BRANDS: NEVER guess, assume, or invent a brand name unless the brand logo or text is clearly legible in the photo. Use a clean, accurate generic description (e.g., "Wood Dining Table", "Wireless Headphones", "Desk Lamp") if the brand isn't readable.
 - Already-detected items list: ${JSON.stringify(existingNames)}.
   - If an item in the frame is one of the already-detected items AND is very clearly, cleanly framed right now, you MAY return it using the EXACT same "name" from the list so we can upgrade its photo.
-  - Otherwise, prioritize newly spotted prominent items.
+  - Otherwise, prioritize newly spotted items of any size.
 
-Return ONLY a valid JSON array (no markdown fences) of up to 4 prominent items currently well-framed in view. Each object must have:
+Return ONLY a valid JSON array (no markdown fences) of up to 6 items currently visible in view. Each object must have:
 - "name": string (concise, descriptive, e.g. "Mid-Century Walnut Credenza")
 - "category": string (e.g. "Furniture", "Electronics", "Lighting", "Decor", "Appliances", "Tools")
 - "condition": "new" | "like_new" | "good" | "fair" | "poor"

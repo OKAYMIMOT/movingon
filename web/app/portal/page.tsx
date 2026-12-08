@@ -982,8 +982,8 @@ export default function PortalPage() {
           const bw = xmax - xmin;
           const bh = ymax - ymin;
           areaRatio = (bw * bh) / 1_000_000;
-          // Skip tiny background items; if a small item matters, user will frame it closely
-          if (bw < 140 || bh < 140 || areaRatio < 0.03) {
+          // Only skip tiny noise; allow small and medium items to be captured cleanly
+          if (bw < 45 || bh < 45 || areaRatio < 0.004) {
             continue;
           }
           validBox = [ymin, xmin, ymax, xmax];
