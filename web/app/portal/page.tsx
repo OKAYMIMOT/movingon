@@ -19,6 +19,16 @@ import {
   createBooking,
 } from "../../lib/api";
 
+import {
+  CONSERVATION_MISSIONS,
+  ConservationMissionId,
+  calculateOceanImpact,
+  getMissionById,
+  playReefChime,
+  playSonarPing,
+  playWaterDrop,
+} from "../../lib/oceanImpact";
+
 type Step = "camera" | "review" | "schedule";
 
 export default function PortalPage() {
@@ -36,6 +46,21 @@ export default function PortalPage() {
   // Active flow state
   const [step, setStep] = useState<Step>("camera");
   const [property, setProperty] = useState<Property | null>(null);
+  const [missionId, setMissionId] =
+    useState<ConservationMissionId>("ocean-cleanup");
+  const [soundMuted, setSoundMuted] = useState(false);
+  const [impactToast, setImpactToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  function triggerImpactToast(msg: string) {
+    setImpactToast(msg);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setImpactToast(null);
+    }, 2800);
+  }
 
   // Camera & live detection state
   const [showCameraModal, setShowCameraModal] = useState(true);
@@ -45,6 +70,20 @@ export default function PortalPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [items, setItems] = useState<Array<InventoryItem & { image_url?: string }>>([]);
   const [scanStatus, setScanStatus] = useState<string | null>(null);
+  const [scanBoxes, setScanBoxes] = useState<
+    Array<{
+      id: string;
+      label: string;
+      box: [number, number, number, number];
+      confirmed: boolean;
+    }>
+  >([]);
+  const itemFrameQualityRef = useRef<Record<string, number>>({});
+  const lastScannedThumbRef = useRef<Uint8ClampedArray | null>(null);
+  const confirmedUntilRef = useRef<number>(0);
+  const smoothTrackBoxRef = useRef<[number, number, number, number]>([
+    180, 160, 820, 840,
+  ]);
   const itemsRef = useRef<Array<InventoryItem & { image_url?: string }>>([]);
   const scanInFlightRef = useRef(false);
 
@@ -62,18 +101,418 @@ export default function PortalPage() {
     "2026-12-10",
     "2026-12-12",
   ]);
+  const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => {
+    const suffix = h >= 12 ? "pm" : "am";
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return { hour: h, label: `${h12}${suffix}` };
+  });
+
+  function formatHourLabel(h: number) {
+    const clamped = Math.max(0, Math.min(23, h));
+    const suffix = clamped >= 12 ? "pm" : "am";
+    const h12 = clamped % 12 === 0 ? 12 : clamped % 12;
+    return `${h12}${suffix}`;
+  }
+
   const [dateTimes, setDateTimes] = useState<Record<string, string>>({
     "2026-12-10": "2pm–5pm",
     "2026-12-12": "10am–1pm",
   });
+  const [dateHourRanges, setDateHourRanges] = useState<
+    Record<string, { start: number; end: number }>
+  >({
+    "2026-12-10": { start: 14, end: 17 },
+    "2026-12-12": { start: 10, end: 13 },
+  });
+  const [moveOutDate, setMoveOutDate] = useState<string>("2026-12-21");
+
+  function getMoveOutPricingMeta() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const target = moveOutDate ? new Date(`${moveOutDate}T00:00:00`) : null;
+    if (!target || Number.isNaN(target.getTime())) {
+      return { daysLeft: 14, multiplier: 1, label: "Fair Market" };
+    }
+    const daysLeft = Math.ceil(
+      (target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
+    );
+    if (daysLeft <= 2) {
+      return { daysLeft, multiplier: 0.65, label: "Clearance (≤2d)" };
+    }
+    if (daysLeft <= 7) {
+      return { daysLeft, multiplier: 0.85, label: "Fast Sell (≤7d)" };
+    }
+    return { daysLeft, multiplier: 1, label: "Fair Market" };
+  }
+
   function roundToNearest5(val?: number | null) {
     if (!val || val <= 0) return 0;
-    return Math.max(5, Math.round(val / 5) * 5);
+    const { multiplier } = getMoveOutPricingMeta();
+    return Math.max(5, Math.round((val * multiplier) / 5) * 5);
   }
+
+  const sellTotalEst = items
+    .filter((i) => i.disposition === "sell")
+    .reduce((sum, i) => sum + roundToNearest5(i.estimated_value ?? 0), 0);
+  const junkCountEst = items.filter((i) => i.disposition === "remove").length;
+  const junkCostEst = junkCountEst > 0 ? Math.min(450, 125 + junkCountEst * 35) : 0;
+  const netCashBackEst = sellTotalEst - junkCostEst;
+  const pricingMeta = getMoveOutPricingMeta();
   const [providers, setProviders] = useState<ServiceProvider[]>([]);
   const [bookedProviderIds, setBookedProviderIds] = useState<number[]>([]);
   const [ordersPlaced, setOrdersPlaced] = useState(false);
   const [copiedItemId, setCopiedItemId] = useState<number | null>(null);
+  const [previewItemId, setPreviewItemId] = useState<number | null>(null);
+  const [polishedListings, setPolishedListings] = useState<
+    Record<number, { title: string; description: string }>
+  >({});
+  const [polishingListingId, setPolishingListingId] = useState<number | null>(
+    null
+  );
+  const [enhancingPhotoId, setEnhancingPhotoId] = useState<number | null>(null);
+  const [originalPhotos, setOriginalPhotos] = useState<Record<number, string>>(
+    {}
+  );
+  const [photoActionError, setPhotoActionError] = useState<string | null>(null);
+  const [autoPrepStatus, setAutoPrepStatus] = useState<
+    Record<number, "polishing_photo" | "writing_copy" | "ready">
+  >({});
+  const autoPreparedIdsRef = useRef<Set<number>>(new Set());
+
+  async function removeBackgroundAndComposite(
+    imageUrl: string
+  ): Promise<string | null> {
+    try {
+      const { removeBackground } = await import("@imgly/background-removal");
+      const srcBlob = await (await fetch(imageUrl)).blob();
+      const cutoutBlob = await removeBackground(srcBlob, {
+        model: "isnet",
+      });
+      const cutoutUrl = URL.createObjectURL(cutoutBlob);
+
+      const result = await new Promise<string | null>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(cutoutUrl);
+          const w = img.naturalWidth || 800;
+          const h = img.naturalHeight || 800;
+
+          // Draw cutout at full res to tightly trim transparent margins & measure subject brightness
+          const full = document.createElement("canvas");
+          full.width = w;
+          full.height = h;
+          const fctx = full.getContext("2d", { willReadFrequently: true });
+          if (!fctx) {
+            resolve(null);
+            return;
+          }
+          fctx.drawImage(img, 0, 0, w, h);
+          const { data } = fctx.getImageData(0, 0, w, h);
+
+          let minX = w;
+          let maxX = 0;
+          let minY = h;
+          let maxY = 0;
+          let lumSum = 0;
+          let count = 0;
+
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const i = (y * w + x) * 4;
+              const a = data[i + 3];
+              if (a > 40) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+                lumSum +=
+                  data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+                count++;
+              }
+            }
+          }
+
+          if (count < 100 || maxX <= minX || maxY <= minY) {
+            resolve(null);
+            return;
+          }
+
+          const avgLum = lumSum / count;
+          const cropX = Math.max(0, minX - 4);
+          const cropY = Math.max(0, minY - 4);
+          const cropW = Math.min(w - cropX, maxX - minX + 8);
+          const cropH = Math.min(h - cropY, maxY - minY + 8);
+
+          // Composite tightly-isolated subject onto a 1080x1080 contrasting studio backdrop
+          const side = 1080;
+          const out = document.createElement("canvas");
+          out.width = side;
+          out.height = side;
+          const ctx = out.getContext("2d");
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+
+          const isLightSubject = avgLum >= 150;
+          const grad = ctx.createRadialGradient(
+            side / 2,
+            side * 0.4,
+            side * 0.06,
+            side / 2,
+            side / 2,
+            side * 0.74
+          );
+          if (isLightSubject) {
+            // Rich contrasting slate-charcoal studio backdrop for white/light items
+            grad.addColorStop(0, "#434D5B");
+            grad.addColorStop(1, "#232932");
+          } else {
+            // Crisp bright studio off-white backdrop for dark/wood/colored items
+            grad.addColorStop(0, "#FFFFFF");
+            grad.addColorStop(1, "#E9E5DD");
+          }
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, side, side);
+
+          // Scale isolated subject to fill 82% of the 1:1 studio frame
+          const pad = Math.round(side * 0.09);
+          const maxInner = side - pad * 2;
+          const scale = Math.min(maxInner / cropW, maxInner / cropH);
+          const dw = Math.round(cropW * scale);
+          const dh = Math.round(cropH * scale);
+          const dx = Math.round((side - dw) / 2);
+          const dy = Math.round((side - dh) / 2);
+
+          // Grounded contact shadow ellipse directly beneath the subject
+          ctx.save();
+          const shadowGrad = ctx.createRadialGradient(
+            side / 2,
+            dy + dh - 4,
+            dw * 0.05,
+            side / 2,
+            dy + dh - 4,
+            dw * 0.48
+          );
+          shadowGrad.addColorStop(
+            0,
+            isLightSubject ? "rgba(0,0,0,0.45)" : "rgba(0,0,0,0.22)"
+          );
+          shadowGrad.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = shadowGrad;
+          ctx.beginPath();
+          ctx.ellipse(
+            side / 2,
+            dy + dh - 4,
+            dw * 0.46,
+            Math.max(14, dh * 0.06),
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.restore();
+
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.save();
+          ctx.shadowColor = isLightSubject
+            ? "rgba(0, 0, 0, 0.38)"
+            : "rgba(0, 0, 0, 0.18)";
+          ctx.shadowBlur = 24;
+          ctx.shadowOffsetX = 0;
+          ctx.shadowOffsetY = 12;
+          ctx.drawImage(full, cropX, cropY, cropW, cropH, dx, dy, dw, dh);
+          ctx.restore();
+
+          resolve(out.toDataURL("image/jpeg", 0.94));
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(cutoutUrl);
+          resolve(null);
+        };
+        img.src = cutoutUrl;
+      });
+      return result;
+    } catch {
+      return null;
+    }
+  }
+
+  async function autoPrepareSellItem(item: InventoryItem) {
+    let bestImage = item.image_url;
+
+    // 1. Automatically separate subject & replace background with contrasting studio color ($0 on-device AI)
+    if (bestImage) {
+      setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "polishing_photo" }));
+      const studioImage = await removeBackgroundAndComposite(bestImage);
+      if (studioImage) {
+        setOriginalPhotos((prev) =>
+          prev[item.id] ? prev : { ...prev, [item.id]: bestImage! }
+        );
+        bestImage = studioImage;
+        setItems((prev) =>
+          prev.map((it) =>
+            it.id === item.id ? { ...it, image_url: bestImage } : it
+          )
+        );
+      } else {
+        handleStudioBlurPhoto(item);
+      }
+    }
+
+    // 2. Automatically generate scroll-stopping Marketplace title & description
+    setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "writing_copy" }));
+    const fairPrice = roundToNearest5(item.estimated_value ?? 100);
+    await handlePolishListing(
+      { ...item, image_url: bestImage },
+      fairPrice
+    );
+
+    setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "ready" }));
+  }
+
+  useEffect(() => {
+    if (step !== "schedule") return;
+    const toPrepare = items.filter(
+      (i) => i.disposition === "sell" && !autoPreparedIdsRef.current.has(i.id)
+    );
+    if (toPrepare.length === 0) return;
+
+    toPrepare.forEach((i) => autoPreparedIdsRef.current.add(i.id));
+    (async () => {
+      for (const item of toPrepare) {
+        await autoPrepareSellItem(item);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, items]);
+
+  function handleStudioBlurPhoto(item: InventoryItem) {
+    if (!item.image_url) return;
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || 800;
+      const h = img.naturalHeight || 800;
+
+      // 1. Blurred background layer
+      const out = document.createElement("canvas");
+      out.width = w;
+      out.height = h;
+      const ctx = out.getContext("2d");
+      if (!ctx) return;
+
+      ctx.filter = "blur(10px) brightness(1.04) saturate(0.92)";
+      ctx.drawImage(img, 0, 0, w, h);
+      ctx.filter = "none";
+
+      // 2. Sharp foreground subject with soft radial feather mask
+      const fg = document.createElement("canvas");
+      fg.width = w;
+      fg.height = h;
+      const fctx = fg.getContext("2d");
+      if (!fctx) return;
+      fctx.filter = "brightness(1.03) contrast(1.05)";
+      fctx.drawImage(img, 0, 0, w, h);
+      fctx.filter = "none";
+      fctx.globalCompositeOperation = "destination-in";
+      const grad = fctx.createRadialGradient(
+        w / 2,
+        h / 2,
+        Math.min(w, h) * 0.28,
+        w / 2,
+        h / 2,
+        Math.min(w, h) * 0.52
+      );
+      grad.addColorStop(0, "rgba(0,0,0,1)");
+      grad.addColorStop(0.75, "rgba(0,0,0,0.92)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      fctx.fillStyle = grad;
+      fctx.fillRect(0, 0, w, h);
+
+      ctx.drawImage(fg, 0, 0);
+      const blurredUrl = out.toDataURL("image/jpeg", 0.9);
+
+      setOriginalPhotos((prev) =>
+        prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
+      );
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === item.id ? { ...it, image_url: blurredUrl } : it
+        )
+      );
+    };
+    img.src = item.image_url;
+  }
+
+  async function handleAiStudioEnhance(item: InventoryItem) {
+    if (!item.image_url) return;
+    setEnhancingPhotoId(item.id);
+    setPhotoActionError(null);
+    try {
+      const res = await fetch("/api/enhance-photo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: item.image_url,
+          itemName: item.name,
+        }),
+      });
+      const data = (await res.json()) as {
+        imageBase64?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.imageBase64) {
+        setPhotoActionError(data.error || "AI Studio enhance failed");
+        return;
+      }
+      setOriginalPhotos((prev) =>
+        prev[item.id] ? prev : { ...prev, [item.id]: item.image_url! }
+      );
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === item.id ? { ...it, image_url: data.imageBase64! } : it
+        )
+      );
+    } catch (err) {
+      setPhotoActionError(
+        err instanceof Error ? err.message : "AI Studio enhance failed"
+      );
+    } finally {
+      setEnhancingPhotoId(null);
+    }
+  }
+
+  async function handlePolishListing(item: InventoryItem, fairPrice: number) {
+    setPolishingListingId(item.id);
+    try {
+      const res = await fetch("/api/marketplace-listing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itemName: item.name,
+          category: item.category,
+          condition: item.condition,
+          price: fairPrice,
+          imageBase64: item.image_url,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          title?: string;
+          description?: string;
+        };
+        if (data.title && data.description) {
+          setPolishedListings((prev) => ({
+            ...prev,
+            [item.id]: { title: data.title!, description: data.description! },
+          }));
+        }
+      }
+    } finally {
+      setPolishingListingId(null);
+    }
+  }
   const [chatItemId, setChatItemId] = useState<number | null>(null);
   const [buyerInput, setBuyerInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
@@ -155,7 +594,11 @@ export default function PortalPage() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
         audio: false,
       });
       setCameraActive(true);
@@ -174,6 +617,38 @@ export default function PortalPage() {
     }
   }
 
+  function polishAndSquareFrame(
+    source: CanvasImageSource,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number
+  ): string {
+    const side = Math.min(1080, Math.max(sw, sh));
+    const pad = Math.round(side * 0.04);
+    const innerMax = side - pad * 2;
+    const scale = Math.min(innerMax / sw, innerMax / sh);
+    const dw = Math.round(sw * scale);
+    const dh = Math.round(sh * scale);
+    const dx = Math.round((side - dw) / 2);
+    const dy = Math.round((side - dh) / 2);
+
+    const out = document.createElement("canvas");
+    out.width = side;
+    out.height = side;
+    const ctx = out.getContext("2d");
+    if (!ctx) return "";
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.fillStyle = "#f7f7f5";
+    ctx.fillRect(0, 0, side, side);
+    ctx.filter = "brightness(1.05) contrast(1.08) saturate(1.07)";
+    ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
+    ctx.filter = "none";
+    return out.toDataURL("image/jpeg", 0.94);
+  }
+
   function cropItemFromCanvas(
     sourceCanvas: HTMLCanvasElement,
     box?: number[]
@@ -183,13 +658,21 @@ export default function PortalPage() {
       box.length !== 4 ||
       box.some((n) => typeof n !== "number" || Number.isNaN(n))
     ) {
-      return sourceCanvas.toDataURL("image/jpeg", 0.82);
+      return (
+        polishAndSquareFrame(
+          sourceCanvas,
+          0,
+          0,
+          sourceCanvas.width,
+          sourceCanvas.height
+        ) || sourceCanvas.toDataURL("image/jpeg", 0.85)
+      );
     }
     const [ymin, xmin, ymax, xmax] = box;
     const w = sourceCanvas.width;
     const h = sourceCanvas.height;
-    const padX = (xmax - xmin) * 0.08;
-    const padY = (ymax - ymin) * 0.08;
+    const padX = (xmax - xmin) * 0.14;
+    const padY = (ymax - ymin) * 0.14;
     const sx = Math.max(0, Math.round(((xmin - padX) / 1000) * w));
     const sy = Math.max(0, Math.round(((ymin - padY) / 1000) * h));
     const ex = Math.min(w, Math.round(((xmax + padX) / 1000) * w));
@@ -197,13 +680,262 @@ export default function PortalPage() {
     const cw = Math.max(32, ex - sx);
     const ch = Math.max(32, ey - sy);
 
-    const cropCanvas = document.createElement("canvas");
-    cropCanvas.width = cw;
-    cropCanvas.height = ch;
-    const cctx = cropCanvas.getContext("2d");
-    if (!cctx) return sourceCanvas.toDataURL("image/jpeg", 0.82);
-    cctx.drawImage(sourceCanvas, sx, sy, cw, ch, 0, 0, cw, ch);
-    return cropCanvas.toDataURL("image/jpeg", 0.85);
+    return (
+      polishAndSquareFrame(sourceCanvas, sx, sy, cw, ch) ||
+      sourceCanvas.toDataURL("image/jpeg", 0.85)
+    );
+  }
+
+  function handleDeleteItem(itemId: number) {
+    setItems((prev) => prev.filter((it) => it.id !== itemId));
+  }
+
+  function handleDownloadDispositionPdf(kind: "keep" | "remove") {
+    const isKeep = kind === "keep";
+    const list = items.filter((i) => i.disposition === kind);
+    const title = isKeep ? "Keep Items List" : "Junk Pickup Items List";
+    const emptyMsg = isKeep
+      ? "No items marked as Keep."
+      : "No items marked for Junk Pickup.";
+    const today = new Date().toLocaleDateString();
+    const escapeHtml = (s: string) =>
+      s
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+
+    const rowsHtml =
+      list.length === 0
+        ? `<p style="color:#666;font-size:13px;">${emptyMsg}</p>`
+        : `<table><thead><tr><th>Item</th><th>Category</th><th>Condition</th></tr></thead><tbody>${list
+            .map(
+              (i) =>
+                `<tr><td><strong>${escapeHtml(i.name)}</strong></td><td>${escapeHtml(
+                  i.category || "General"
+                )}</td><td>${escapeHtml(i.condition)}</td></tr>`
+            )
+            .join("")}</tbody></table>`;
+
+    const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>MovingOn — ${escapeHtml(title)}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111; padding: 28px; max-width: 760px; margin: 0 auto; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    .meta { color: #555; font-size: 13px; margin-bottom: 24px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eee; }
+    th { color: #555; font-weight: 600; }
+    @media print { body { padding: 12px; } }
+  </style>
+</head>
+<body>
+  <h1>MovingOn — ${escapeHtml(title)} (${list.length})</h1>
+  <div class="meta">Property: ${escapeHtml(
+    property?.address || "My Property"
+  )} &middot; Generated ${escapeHtml(today)}</div>
+  ${rowsHtml}
+</body>
+</html>`;
+
+    const win = window.open("", "_blank");
+    if (!win) return;
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
+  }
+
+  function handleRetakeItemPhoto(itemId: number, file: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const polished = polishAndSquareFrame(
+          img,
+          0,
+          0,
+          img.naturalWidth,
+          img.naturalHeight
+        );
+        if (polished) {
+          autoPreparedIdsRef.current.delete(itemId);
+          setOriginalPhotos((prev) => {
+            const next = { ...prev };
+            delete next[itemId];
+            return next;
+          });
+          setItems((prev) =>
+            prev.map((it) =>
+              it.id === itemId ? { ...it, image_url: polished } : it
+            )
+          );
+        }
+      };
+      if (typeof reader.result === "string") {
+        img.src = reader.result;
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function computeSharpnessScore(canvas: HTMLCanvasElement): number {
+    const sw = 160;
+    const sh = Math.max(90, Math.round((canvas.height / canvas.width) * sw));
+    const tmp = document.createElement("canvas");
+    tmp.width = sw;
+    tmp.height = sh;
+    const tctx = tmp.getContext("2d");
+    if (!tctx) return 0;
+    tctx.drawImage(canvas, 0, 0, sw, sh);
+    const { data } = tctx.getImageData(0, 0, sw, sh);
+    let sum = 0;
+    let count = 0;
+    for (let y = 1; y < sh - 1; y++) {
+      for (let x = 1; x < sw - 1; x++) {
+        const idx = (y * sw + x) * 4;
+        const c = data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
+        const l = data[idx - 4] * 0.299 + data[idx - 3] * 0.587 + data[idx - 2] * 0.114;
+        const r = data[idx + 4] * 0.299 + data[idx + 5] * 0.587 + data[idx + 6] * 0.114;
+        const u = data[idx - sw * 4] * 0.299 + data[idx - sw * 4 + 1] * 0.587 + data[idx - sw * 4 + 2] * 0.114;
+        const d = data[idx + sw * 4] * 0.299 + data[idx + sw * 4 + 1] * 0.587 + data[idx + sw * 4 + 2] * 0.114;
+        const lap = Math.abs(4 * c - l - r - u - d);
+        sum += lap;
+        count++;
+      }
+    }
+    return count > 0 ? sum / count : 0;
+  }
+
+  async function captureSharpestHiResCanvas(
+    video: HTMLVideoElement
+  ): Promise<{ canvas: HTMLCanvasElement; sharpness: number } | null> {
+    let bestCanvas: HTMLCanvasElement | null = null;
+    let bestScore = -1;
+    for (let i = 0; i < 2; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 60));
+      if (!video.srcObject || video.videoWidth === 0) break;
+      const c = document.createElement("canvas");
+      c.width = video.videoWidth;
+      c.height = video.videoHeight;
+      const ctx = c.getContext("2d");
+      if (!ctx) continue;
+      ctx.drawImage(video, 0, 0, c.width, c.height);
+      const score = computeSharpnessScore(c);
+      if (score > bestScore) {
+        bestScore = score;
+        bestCanvas = c;
+      }
+    }
+    return bestCanvas ? { canvas: bestCanvas, sharpness: bestScore } : null;
+  }
+
+  // Fluid on-device white tracking box that follows the main subject as the camera moves
+  useEffect(() => {
+    if (step !== "camera" || !cameraActive) return;
+    const trackerCanvas = document.createElement("canvas");
+    const tw = 96;
+    const th = 72;
+    trackerCanvas.width = tw;
+    trackerCanvas.height = th;
+    const tctx = trackerCanvas.getContext("2d", { willReadFrequently: true });
+    if (!tctx) return;
+
+    const timer = window.setInterval(() => {
+      if (Date.now() < confirmedUntilRef.current) return;
+      const video = videoRef.current;
+      if (!video?.srcObject || video.videoWidth === 0) return;
+
+      tctx.drawImage(video, 0, 0, tw, th);
+      const { data } = tctx.getImageData(0, 0, tw, th);
+
+      let minX = tw;
+      let maxX = 0;
+      let minY = th;
+      let maxY = 0;
+      let strongCount = 0;
+
+      for (let y = 3; y < th - 3; y++) {
+        for (let x = 3; x < tw - 3; x++) {
+          const i = (y * tw + x) * 4;
+          const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+          const lumR = data[i + 4] * 0.299 + data[i + 5] * 0.587 + data[i + 6] * 0.114;
+          const lumD = data[i + tw * 4] * 0.299 + data[i + tw * 4 + 1] * 0.587 + data[i + tw * 4 + 2] * 0.114;
+          const edge = Math.abs(lum - lumR) + Math.abs(lum - lumD);
+          if (edge > 28) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            strongCount++;
+          }
+        }
+      }
+
+      let target: [number, number, number, number] = [180, 160, 820, 840];
+      if (strongCount > 25 && maxX > minX + 10 && maxY > minY + 10) {
+        const ymin = Math.max(60, Math.round((minY / th) * 1000) - 30);
+        const xmin = Math.max(60, Math.round((minX / tw) * 1000) - 30);
+        const ymax = Math.min(940, Math.round((maxY / th) * 1000) + 30);
+        const xmax = Math.min(940, Math.round((maxX / tw) * 1000) + 30);
+        target = [ymin, xmin, ymax, xmax];
+      }
+
+      const prev = smoothTrackBoxRef.current;
+      const alpha = 0.35;
+      const next: [number, number, number, number] = [
+        Math.round(prev[0] + (target[0] - prev[0]) * alpha),
+        Math.round(prev[1] + (target[1] - prev[1]) * alpha),
+        Math.round(prev[2] + (target[2] - prev[2]) * alpha),
+        Math.round(prev[3] + (target[3] - prev[3]) * alpha),
+      ];
+      smoothTrackBoxRef.current = next;
+      setScanBoxes([
+        {
+          id: "tracking",
+          label: "Scanning...",
+          box: next,
+          confirmed: false,
+        },
+      ]);
+    }, 120);
+
+    return () => window.clearInterval(timer);
+  }, [step, cameraActive]);
+
+  function getMiniLumaThumb(canvas: HTMLCanvasElement): Uint8ClampedArray | null {
+    const w = 32;
+    const h = 24;
+    const tmp = document.createElement("canvas");
+    tmp.width = w;
+    tmp.height = h;
+    const tctx = tmp.getContext("2d");
+    if (!tctx) return null;
+    tctx.drawImage(canvas, 0, 0, w, h);
+    const { data } = tctx.getImageData(0, 0, w, h);
+    const luma = new Uint8ClampedArray(w * h);
+    for (let i = 0; i < w * h; i++) {
+      const p = i * 4;
+      luma[i] = Math.round(data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114);
+    }
+    return luma;
+  }
+
+  function frameChangedSignificantly(
+    prev: Uint8ClampedArray | null,
+    curr: Uint8ClampedArray | null
+  ): boolean {
+    if (!prev || !curr || prev.length !== curr.length) return true;
+    let diffSum = 0;
+    for (let i = 0; i < curr.length; i++) {
+      diffSum += Math.abs(curr[i] - prev[i]);
+    }
+    const meanDiff = diffSum / curr.length;
+    return meanDiff >= 7.5;
   }
 
   async function scanCurrentFrame() {
@@ -211,16 +943,33 @@ export default function PortalPage() {
     if (!video?.srcObject || video.videoWidth === 0) return;
     if (scanInFlightRef.current) return;
     scanInFlightRef.current = true;
-    setScanStatus("Scanning frame...");
+    setScanStatus("Capturing crisp frame...");
     try {
-      const canvas = document.createElement("canvas");
-      const scale = Math.min(1, 1024 / video.videoWidth);
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
+      const captured = await captureSharpestHiResCanvas(video);
+      if (!captured) return;
+      const { canvas: hiResCanvas, sharpness } = captured;
+      if (sharpness < 3.5) {
+        setScanStatus("Hold steady for a sharper photo...");
+        return;
+      }
+
+      // Scene-change gate: skip redundant AI calls when camera hasn't moved to a new angle/item
+      const currThumb = getMiniLumaThumb(hiResCanvas);
+      if (!frameChangedSignificantly(lastScannedThumbRef.current, currThumb)) {
+        return;
+      }
+      lastScannedThumbRef.current = currThumb;
+
+      // Send a fast 640px copy to AI for rapid detection, while cropping from full-HD hiResCanvas
+      const aiCanvas = document.createElement("canvas");
+      const scale = Math.min(1, 640 / hiResCanvas.width);
+      aiCanvas.width = Math.round(hiResCanvas.width * scale);
+      aiCanvas.height = Math.round(hiResCanvas.height * scale);
+      const aiCtx = aiCanvas.getContext("2d");
+      if (!aiCtx) return;
+      aiCtx.drawImage(hiResCanvas, 0, 0, aiCanvas.width, aiCanvas.height);
+      const imageBase64 = aiCanvas.toDataURL("image/jpeg", 0.68);
+      const canvas = hiResCanvas;
 
       const res = await fetch("/api/identify", {
         method: "POST",
@@ -249,41 +998,103 @@ export default function PortalPage() {
       }
 
       let addedCount = 0;
-      setItems((prev) => {
-        const nextItems = [...prev];
-        for (const detected of found) {
-          if (!detected?.name) continue;
-          if (
-            nextItems.some(
-              (p) => p.name.toLowerCase() === detected.name.toLowerCase()
-            )
-          ) {
+      let upgradedCount = 0;
+      const confirmedBoxes: Array<{
+        id: string;
+        label: string;
+        box: [number, number, number, number];
+        confirmed: boolean;
+      }> = [];
+
+      const nextItems = [...itemsRef.current];
+      for (const detected of found) {
+        if (!detected?.name) continue;
+        let areaRatio = 0.25;
+        let validBox: [number, number, number, number] = smoothTrackBoxRef.current;
+        if (Array.isArray(detected.box_2d) && detected.box_2d.length === 4) {
+          const [ymin, xmin, ymax, xmax] = detected.box_2d;
+          const bw = xmax - xmin;
+          const bh = ymax - ymin;
+          areaRatio = (bw * bh) / 1_000_000;
+          // Skip tiny background items; if a small item matters, user will frame it closely
+          if (bw < 140 || bh < 140 || areaRatio < 0.03) {
             continue;
           }
-          const validDisposition =
-            detected.disposition === "sell" ||
-            detected.disposition === "keep" ||
-            detected.disposition === "remove"
-              ? detected.disposition
-              : "sell";
-          const croppedPhoto = cropItemFromCanvas(canvas, detected.box_2d);
-          addedCount += 1;
-          nextItems.push({
-            name: detected.name,
-            category: detected.category || "General",
-            condition: detected.condition || "good",
-            confidence_score: detected.confidence_score ?? 0.85,
-            requires_human_review: false,
-            estimated_value: Math.round(Number(detected.estimated_value) || 0),
-            disposition: validDisposition,
-            image_url: croppedPhoto,
-            id: nextItems.length + 1,
-            property_id: property?.id ?? 1,
-            room_id: 1,
-          });
+          validBox = [ymin, xmin, ymax, xmax];
         }
-        return nextItems;
-      });
+
+        const frameQuality = sharpness * Math.min(0.65, areaRatio);
+        const key = detected.name.toLowerCase();
+        const existingIdx = nextItems.findIndex(
+          (p) => p.name.toLowerCase() === key
+        );
+
+        if (existingIdx !== -1) {
+          const prevQuality = itemFrameQualityRef.current[key] ?? 0;
+          if (frameQuality > prevQuality * 1.12) {
+            const betterPhoto = cropItemFromCanvas(canvas, detected.box_2d);
+            nextItems[existingIdx] = {
+              ...nextItems[existingIdx],
+              image_url: betterPhoto,
+            };
+            itemFrameQualityRef.current[key] = frameQuality;
+            upgradedCount += 1;
+            confirmedBoxes.push({
+              id: `${detected.name}-up-${Date.now()}`,
+              label: "Scanned",
+              box: validBox,
+              confirmed: true,
+            });
+          }
+          continue;
+        }
+
+        const validDisposition =
+          detected.disposition === "sell" ||
+          detected.disposition === "keep" ||
+          detected.disposition === "remove"
+            ? detected.disposition
+            : "sell";
+        const croppedPhoto = cropItemFromCanvas(canvas, detected.box_2d);
+        itemFrameQualityRef.current[key] = frameQuality;
+        addedCount += 1;
+        confirmedBoxes.push({
+          id: `${detected.name}-${Date.now()}`,
+          label: "Scanned",
+          box: validBox,
+          confirmed: true,
+        });
+        nextItems.push({
+          name: detected.name,
+          category: detected.category || "General",
+          condition: detected.condition || "good",
+          confidence_score: detected.confidence_score ?? 0.85,
+          requires_human_review: false,
+          estimated_value: Math.round(Number(detected.estimated_value) || 0),
+          disposition: validDisposition,
+          image_url: croppedPhoto,
+          id: nextItems.length + 1,
+          property_id: property?.id ?? 1,
+          room_id: 1,
+        });
+      }
+
+      if (addedCount > 0 || upgradedCount > 0) {
+        itemsRef.current = nextItems;
+        setItems(nextItems);
+      }
+      if (confirmedBoxes.length > 0) {
+        confirmedUntilRef.current = Date.now() + 900;
+        setScanBoxes(confirmedBoxes);
+      }
+      if (addedCount > 0 || upgradedCount > 0) {
+        const parts: string[] = [];
+        if (addedCount > 0) parts.push(`+${addedCount} item${addedCount > 1 ? "s" : ""}`);
+        if (upgradedCount > 0) parts.push(`${upgradedCount} photo upgraded`);
+        setScanStatus(parts.join(" · "));
+      } else {
+        setScanStatus("Scanning...");
+      }
       setScanStatus(
         addedCount > 0 ? `Added ${addedCount} item${addedCount > 1 ? "s" : ""}` : "Already in list"
       );
@@ -366,7 +1177,7 @@ export default function PortalPage() {
           },
         ];
       });
-    }, 2000);
+    }, 1100);
 
     return () => {
       cancelled = true;
@@ -582,8 +1393,11 @@ export default function PortalPage() {
         <style jsx global>{`
           body {
             margin: 0;
-            background: #f5f5f5;
-            color: #111111;
+            background:
+              radial-gradient(900px 600px at 15% 10%, rgba(46, 230, 214, 0.14), transparent 60%),
+              radial-gradient(750px 550px at 85% 25%, rgba(52, 245, 168, 0.11), transparent 58%),
+              #030b14;
+            color: #eaf6f6;
             font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
           }
           .mo-shell {
@@ -592,34 +1406,35 @@ export default function PortalPage() {
             align-items: center;
             justify-content: center;
             padding: 24px;
-            background: #f5f5f5;
+            background: transparent;
           }
           .mo-card {
-            background: #ffffff;
-            border: 1px solid #e5e5e5;
-            border-radius: 16px;
+            background: rgba(9, 28, 46, 0.82);
+            border: 1px solid rgba(46, 230, 214, 0.28);
+            border-radius: 20px;
             padding: 32px;
             width: 100%;
             max-width: 440px;
-            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.04);
+            backdrop-filter: blur(18px);
+            box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45), 0 0 32px rgba(46, 230, 214, 0.08);
           }
           .mo-brand {
             font-size: 11px;
             font-weight: 700;
-            letter-spacing: 0.14em;
-            color: #666666;
+            letter-spacing: 0.16em;
+            color: #2ee6d6;
             margin-bottom: 12px;
           }
           .mo-h1 {
             margin: 0 0 6px;
-            font-size: 24px;
-            font-weight: 600;
-            color: #000000;
+            font-size: 26px;
+            font-weight: 700;
+            color: #ffffff;
           }
           .mo-sub {
             margin: 0 0 24px;
             font-size: 14px;
-            color: #666666;
+            color: #8fb3c4;
           }
           .mo-form {
             display: grid;
@@ -629,53 +1444,58 @@ export default function PortalPage() {
             width: 100%;
             box-sizing: border-box;
             padding: 12px 14px;
-            border: 1px solid #d4d4d4;
-            border-radius: 10px;
+            border: 1px solid rgba(46, 230, 214, 0.25);
+            border-radius: 12px;
             font-size: 14px;
-            background: #ffffff;
-            color: #000000;
+            background: rgba(3, 14, 26, 0.85);
+            color: #eaf6f6;
             outline: none;
           }
+          .mo-input::placeholder {
+            color: #6b8ea0;
+          }
           .mo-input:focus {
-            border-color: #000000;
+            border-color: #2ee6d6;
+            box-shadow: 0 0 0 3px rgba(46, 230, 214, 0.15);
           }
           .mo-btn {
             padding: 12px 16px;
-            border-radius: 10px;
+            border-radius: 12px;
             font-size: 14px;
-            font-weight: 600;
+            font-weight: 700;
             cursor: pointer;
-            border: 1px solid #000000;
-            transition: opacity 0.15s;
+            border: 1px solid transparent;
+            transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
           }
           .mo-btn:hover {
-            opacity: 0.85;
+            transform: translateY(-1px);
           }
           .mo-btn-primary {
-            background: #000000;
-            color: #ffffff;
+            background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
+            color: #03131c;
+            box-shadow: 0 0 22px rgba(46, 230, 214, 0.28);
           }
           .mo-btn-secondary {
-            background: #ffffff;
-            color: #000000;
-            border-color: #d4d4d4;
+            background: rgba(14, 42, 68, 0.72);
+            color: #eaf6f6;
+            border-color: rgba(46, 230, 214, 0.28);
           }
           .mo-link {
             margin-top: 16px;
             background: none;
             border: none;
-            color: #666666;
+            color: #8fb3c4;
             font-size: 13px;
             cursor: pointer;
             padding: 0;
             text-decoration: underline;
           }
           .mo-error {
-            background: #f5f5f5;
-            border: 1px solid #111111;
-            color: #111111;
+            background: rgba(255, 107, 107, 0.12);
+            border: 1px solid rgba(255, 107, 107, 0.45);
+            color: #ffd1d1;
             padding: 10px 12px;
-            border-radius: 8px;
+            border-radius: 10px;
             font-size: 13px;
             margin-bottom: 16px;
           }
@@ -685,40 +1505,117 @@ export default function PortalPage() {
   }
 
   // 2. MAIN WORKSPACE (CAMERA -> REVIEW -> SCHEDULE & JUNK REMOVAL)
+  const activeMission = getMissionById(missionId);
+  const oceanImpact = calculateOceanImpact(items, missionId);
+
   return (
     <div className="mo-app">
       <header className="mo-header">
-        <div>
-          <span className="mo-brand">MOVINGON</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span className="mo-brand">MOVINGON · FIELD STATION</span>
           <span className="mo-prop">{property?.address}</span>
+          <button
+            type="button"
+            className="mo-sound-btn"
+            onClick={() => {
+              const next = !soundMuted;
+              setSoundMuted(next);
+              if (!next) playWaterDrop(false);
+            }}
+            title={soundMuted ? "Unmute ocean sonar chimes" : "Mute ocean sonar chimes"}
+          >
+            {soundMuted ? "Sound: Off" : "Sonar: On"}
+          </button>
         </div>
         <div className="mo-steps">
           <button
             className={`mo-step ${step === "camera" ? "active" : ""}`}
-            onClick={() => setStep("camera")}
+            onClick={() => {
+              playWaterDrop(soundMuted);
+              setStep("camera");
+            }}
           >
-            1. Scan
+            1. Sonar Scan
           </button>
           <button
             className={`mo-step ${step === "review" ? "active" : ""}`}
             onClick={() => {
               stopCamera();
+              playReefChime(soundMuted);
               setStep("review");
             }}
           >
-            2. Choose ({items.length})
+            2. Sort ({items.length})
           </button>
           <button
             className={`mo-step ${step === "schedule" ? "active" : ""}`}
             onClick={() => {
               stopCamera();
+              playReefChime(soundMuted);
               setStep("schedule");
             }}
           >
-            3. Orders &amp; Pickups
+            3. Launch &amp; Pickups
           </button>
         </div>
       </header>
+
+      {/* EARTH & OCEAN LIVE IMPACT HUD + NONPROFIT MISSION PICKER */}
+      <section className="mo-hud">
+        <div className="mo-hud-top">
+          <div>
+            <span className="mo-rank-pill">{oceanImpact.rankTitle}</span>
+            <span className="mo-hud-sub">
+              {oceanImpact.totalCataloged} cataloged · next rank at {oceanImpact.nextRankAt}
+            </span>
+          </div>
+          <div className="mo-mission-bar">
+            <span className="mo-mission-label">Cause:</span>
+            {CONSERVATION_MISSIONS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`mo-mission-pill ${missionId === m.id ? "active" : ""}`}
+                onClick={() => {
+                  setMissionId(m.id);
+                  playWaterDrop(soundMuted);
+                  triggerImpactToast(`Mission set: ${m.name}`);
+                }}
+              >
+                {m.shortName}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mo-progress-track">
+          <div
+            className="mo-progress-fill"
+            style={{ width: `${Math.max(6, oceanImpact.rankProgressPct)}%` }}
+          />
+        </div>
+
+        <div className="mo-hud-grid">
+          <div className="mo-hud-stat">
+            <span className="mo-hud-kicker">LANDFILL DIVERTED</span>
+            <strong>{oceanImpact.divertedLbs} lbs</strong>
+          </div>
+          <div className="mo-hud-stat">
+            <span className="mo-hud-kicker">CO₂ PREVENTED</span>
+            <strong>{oceanImpact.co2SavedKg} kg</strong>
+          </div>
+          <div className="mo-hud-stat">
+            <span className="mo-hud-kicker">NONPROFIT IMPACT ({activeMission.badge})</span>
+            <strong>
+              {oceanImpact.missionUnits > 0
+                ? `${oceanImpact.missionUnits} ${activeMission.unitLabel}`
+                : `Mark Sell items to fund ${activeMission.shortName}`}
+            </strong>
+          </div>
+        </div>
+      </section>
+
+      {impactToast && <div className="mo-toast">{impactToast}</div>}
 
       {error && <div className="mo-error">{error}</div>}
 
@@ -753,13 +1650,51 @@ export default function PortalPage() {
         <main className="mo-main">
           <div className="mo-camera-box">
             <video ref={videoRef} autoPlay playsInline muted className="mo-video" />
+            {cameraActive &&
+              scanBoxes.map((sb) => {
+                const [ymin, xmin, ymax, xmax] = sb.box;
+                const color = sb.confirmed ? "#22c55e" : "#ffffff";
+                return (
+                  <div
+                    key={sb.id}
+                    style={{
+                      position: "absolute",
+                      top: `${ymin / 10}%`,
+                      left: `${xmin / 10}%`,
+                      width: `${Math.max(10, (xmax - xmin) / 10)}%`,
+                      height: `${Math.max(10, (ymax - ymin) / 10)}%`,
+                      border: `3px solid ${color}`,
+                      borderRadius: 10,
+                      boxShadow: sb.confirmed
+                        ? "0 0 14px rgba(34,197,94,0.55)"
+                        : "0 0 10px rgba(255,255,255,0.35)",
+                      pointerEvents: "none",
+                      transition: "all 0.2s ease",
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: -24,
+                        left: 0,
+                        background: sb.confirmed ? "#22c55e" : "rgba(0,0,0,0.75)",
+                        color: "#ffffff",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: "2px 8px",
+                        borderRadius: 6,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {sb.label}
+                    </span>
+                  </div>
+                );
+              })}
             <div className="mo-camera-overlay">
               <span className="mo-badge">
                 {cameraActive ? "AI SCANNING LIVE" : "CAMERA STANDBY"}
               </span>
-              {scanStatus && !cameraError && (
-                <span className="mo-cam-note">{scanStatus}</span>
-              )}
               {cameraError && <span className="mo-cam-note">{cameraError}</span>}
             </div>
           </div>
@@ -852,19 +1787,81 @@ export default function PortalPage() {
               </button>
             </div>
 
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                padding: "10px 12px",
+                marginBottom: 14,
+                borderRadius: 10,
+                border: "1px solid #e5e5e5",
+                background: "#fafafa",
+                fontSize: 13,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <label style={{ fontWeight: 600 }}>Move-Out Date:</label>
+                <input
+                  type="date"
+                  className="mo-input"
+                  style={{ width: "auto", padding: "4px 8px", fontSize: 12 }}
+                  value={moveOutDate}
+                  onChange={(e) => setMoveOutDate(e.target.value)}
+                />
+                <span className="mo-tag">{pricingMeta.label}</span>
+              </div>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+                <span>Sell: <strong>{sellTotalEst}$</strong></span>
+                <span>Junk Est: <strong>{junkCostEst}$</strong></span>
+                <span style={{ color: netCashBackEst >= 0 ? "#15803d" : "#b91c1c", fontWeight: 700 }}>
+                  Net Cash Back: {netCashBackEst}$
+                </span>
+              </div>
+            </div>
+
             <ul className="mo-list">
               {items.map((item) => (
-                <li key={item.id} className="mo-list-row">
+                <li
+                  key={item.id}
+                  className="mo-list-row"
+                  style={{ position: "relative", paddingRight: 36 }}
+                >
+                  <button
+                    type="button"
+                    aria-label={`Delete ${item.name}`}
+                    onClick={() => handleDeleteItem(item.id)}
+                    style={{
+                      position: "absolute",
+                      top: 8,
+                      right: 8,
+                      width: 24,
+                      height: 24,
+                      borderRadius: "50%",
+                      border: "none",
+                      background: "transparent",
+                      color: "#dc2626",
+                      fontWeight: 700,
+                      fontSize: 16,
+                      lineHeight: "24px",
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    ✕
+                  </button>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     {item.image_url && (
                       <img
                         src={item.image_url}
                         alt={item.name}
                         style={{
-                          width: 48,
-                          height: 48,
+                          width: 88,
+                          height: 88,
                           objectFit: "cover",
-                          borderRadius: 8,
+                          borderRadius: 10,
                           flexShrink: 0,
                         }}
                       />
@@ -906,8 +1903,99 @@ export default function PortalPage() {
       )}
 
       {/* STEP 3: PLACE ORDERS, PICK DATES, LOCAL JUNK REMOVAL */}
-      {step === "schedule" && (
+      {step === "schedule" && (() => {
+        const previewItem =
+          previewItemId !== null
+            ? items.find((i) => i.id === previewItemId) || null
+            : null;
+        const previewPrice = previewItem
+          ? roundToNearest5(previewItem.estimated_value ?? 100)
+          : 0;
+        const previewPolished = previewItem
+          ? polishedListings[previewItem.id]
+          : undefined;
+        const previewPosted = previewItem
+          ? listings.find((l) => l.item_id === previewItem.id)
+          : undefined;
+        const previewTitle = previewItem
+          ? previewPolished?.title ??
+            previewPosted?.title ??
+            `${previewItem.name} — ${previewItem.condition} condition`
+          : "";
+        const previewDesc = previewItem
+          ? previewPolished?.description ??
+            previewPosted?.description ??
+            `${previewItem.name} in ${previewItem.condition} condition.\n• Clean and ready for pickup\n• Price is firm (${previewPrice}$). Local pickup.`
+          : "";
+
+        return (
         <main className="mo-main">
+          {previewItem && (
+            <div
+              className="mo-modal-backdrop"
+              onClick={() => setPreviewItemId(null)}
+            >
+              <div
+                className="mo-modal"
+                style={{ maxWidth: 460, width: "92%", padding: 18, position: "relative" }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  aria-label="Close preview"
+                  onClick={() => setPreviewItemId(null)}
+                  style={{
+                    position: "absolute",
+                    top: 12,
+                    right: 12,
+                    width: 28,
+                    height: 28,
+                    borderRadius: "50%",
+                    border: "1px solid #e5e5e5",
+                    background: "#ffffff",
+                    color: "#111111",
+                    fontWeight: 700,
+                    fontSize: 14,
+                    cursor: "pointer",
+                  }}
+                >
+                  ✕
+                </button>
+                {previewItem.image_url && (
+                  <img
+                    src={previewItem.image_url}
+                    alt={previewTitle}
+                    style={{
+                      width: "100%",
+                      aspectRatio: "1 / 1",
+                      objectFit: "cover",
+                      borderRadius: 12,
+                      marginBottom: 14,
+                      background: "#f3f4f6",
+                    }}
+                  />
+                )}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
+                  <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{previewTitle}</h3>
+                  <strong style={{ fontSize: 18, whiteSpace: "nowrap" }}>{previewPrice}$</strong>
+                </div>
+                <div className="mo-muted" style={{ marginTop: 4, marginBottom: 10, fontSize: 12 }}>
+                  Condition: {previewItem.condition} · Local Pickup
+                </div>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 14,
+                    lineHeight: 1.5,
+                    color: "#222222",
+                    whiteSpace: "pre-line",
+                  }}
+                >
+                  {previewDesc}
+                </p>
+              </div>
+            </div>
+          )}
           <div className="mo-panel">
             <div className="mo-panel-head">
               <div>
@@ -931,8 +2019,12 @@ export default function PortalPage() {
               </span>
               {[
                 { name: "Facebook Marketplace", url: "https://www.facebook.com/marketplace/" },
-                { name: "eBay", url: "https://signin.ebay.com/" },
+                { name: "Craigslist", url: "https://post.craigslist.org/" },
                 { name: "OfferUp", url: "https://offerup.com/login/" },
+                { name: "Nextdoor", url: "https://nextdoor.com/for_sale_and_free/" },
+                { name: "eBay", url: "https://signin.ebay.com/" },
+                { name: "Mercari", url: "https://www.mercari.com/sell/" },
+                { name: "Poshmark", url: "https://poshmark.com/create-listing" },
                 { name: "Vinted", url: "https://www.vinted.com/member/signup/select_type" },
               ].map((mp) => {
                 const connected = connectedMarketplaces.includes(mp.name);
@@ -959,6 +2051,11 @@ export default function PortalPage() {
             <p className="mo-muted" style={{ marginBottom: 12 }}>
               All items below are AI-verified for condition and priced at fair market average based on comparable sold listings, with local pickup available.
             </p>
+            {photoActionError && (
+              <p className="mo-muted" style={{ marginBottom: 10, color: "#b91c1c" }}>
+                {photoActionError}
+              </p>
+            )}
 
             <ul className="mo-list">
               {items
@@ -966,13 +2063,35 @@ export default function PortalPage() {
                 .map((item) => {
                   const posted = listings.find((l) => l.item_id === item.id);
                   const fairPrice = roundToNearest5(item.estimated_value ?? 100);
-                  const readyTitle = posted?.title ?? `${item.name} — ${item.condition} condition`;
+                  const polished = polishedListings[item.id];
+                  const readyTitle =
+                    polished?.title ??
+                    posted?.title ??
+                    `${item.name} — ${item.condition} condition`;
                   const readyDesc =
+                    polished?.description ??
                     posted?.description ??
                     `AI-verified ${item.category ?? "item"} in ${item.condition} condition. Priced at fair market average (${fairPrice}$) based on comparable sold listings. Local pickup available.`;
                   return (
                     <li key={item.id} className="mo-list-row" style={{ alignItems: "flex-start" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1 }}>
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setPreviewItemId(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setPreviewItemId(item.id);
+                          }
+                        }}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                          flex: 1,
+                          cursor: "pointer",
+                        }}
+                      >
                         {item.image_url && (
                           <img
                             src={item.image_url}
@@ -996,32 +2115,34 @@ export default function PortalPage() {
                       </div>
                       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
                         <span className="mo-tag">
-                          {posted ? posted.status : "Ready to post"}
+                          {posted
+                            ? posted.status
+                            : autoPrepStatus[item.id] === "polishing_photo"
+                            ? "Polishing photo..."
+                            : autoPrepStatus[item.id] === "writing_copy"
+                            ? "Writing listing..."
+                            : autoPrepStatus[item.id] === "ready"
+                            ? "Studio Ready"
+                            : "Ready to post"}
                         </span>
                         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                          {item.image_url && (
-                            <a
-                              href={item.image_url}
-                              download={`${item.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.jpg`}
-                              className="mo-btn mo-btn-secondary"
-                              style={{ padding: "6px 10px", fontSize: 12, textDecoration: "none" }}
-                            >
-                              Save Photo
-                            </a>
-                          )}
-                          <button
-                            type="button"
+                          <label
                             className="mo-btn mo-btn-secondary"
-                            style={{ padding: "6px 10px", fontSize: 12 }}
-                            onClick={async () => {
-                              const text = `${readyTitle}\nPrice: $${fairPrice}\n\n${readyDesc}`;
-                              await navigator.clipboard?.writeText(text).catch(() => {});
-                              setCopiedItemId(item.id);
-                              window.open("https://www.facebook.com/marketplace/create/item", "_blank", "noopener,noreferrer");
-                            }}
+                            style={{ padding: "6px 10px", fontSize: 12, cursor: "pointer" }}
                           >
-                            {copiedItemId === item.id ? "Opened" : "Open Post"}
-                          </button>
+                            Retake
+                            <input
+                              type="file"
+                              accept="image/*"
+                              capture="environment"
+                              style={{ display: "none" }}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) handleRetakeItemPhoto(item.id, file);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
                         </div>
                       </div>
                     </li>
@@ -1071,33 +2192,75 @@ export default function PortalPage() {
             {selectedDates.length > 0 && (
               <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
                 <strong style={{ fontSize: 13 }}>Pickup Time Windows</strong>
-                {selectedDates.map((iso) => (
-                  <div
-                    key={iso}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 10,
-                    }}
-                  >
-                    <span style={{ fontSize: 13, fontWeight: 600 }}>{iso}</span>
-                    <select
-                      className="mo-input"
-                      style={{ width: "auto", padding: "6px 10px", fontSize: 13 }}
-                      value={dateTimes[iso] || "12pm–3pm"}
-                      onChange={(e) =>
-                        setDateTimes((prev) => ({ ...prev, [iso]: e.target.value }))
-                      }
+                {selectedDates.map((iso) => {
+                  const range = dateHourRanges[iso] || { start: 9, end: 17 };
+                  return (
+                    <div
+                      key={iso}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        padding: "8px 10px",
+                        border: "1px solid #e5e5e5",
+                        borderRadius: 8,
+                        background: "#fafafa",
+                      }}
                     >
-                      <option value="9am–12pm">Morning (9am–12pm)</option>
-                      <option value="12pm–3pm">Midday (12pm–3pm)</option>
-                      <option value="2pm–5pm">Afternoon (2pm–5pm)</option>
-                      <option value="5pm–8pm">Evening (5pm–8pm)</option>
-                      <option value="Anytime 9am–6pm">Anytime (9am–6pm)</option>
-                    </select>
-                  </div>
-                ))}
+                      <span style={{ fontSize: 13, fontWeight: 600 }}>{iso}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <select
+                          className="mo-input"
+                          style={{ width: "auto", padding: "6px 8px", fontSize: 13 }}
+                          value={range.start}
+                          onChange={(e) => {
+                            const start = Number(e.target.value);
+                            const end = range.end <= start ? Math.min(23, start + 1) : range.end;
+                            setDateHourRanges((prev) => ({
+                              ...prev,
+                              [iso]: { start, end },
+                            }));
+                            setDateTimes((prev) => ({
+                              ...prev,
+                              [iso]: `${formatHourLabel(start)}–${formatHourLabel(end)}`,
+                            }));
+                          }}
+                        >
+                          {HOUR_OPTIONS.slice(0, 23).map((opt) => (
+                            <option key={opt.hour} value={opt.hour}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <span style={{ fontSize: 12, color: "#666" }}>to</span>
+                        <select
+                          className="mo-input"
+                          style={{ width: "auto", padding: "6px 8px", fontSize: 13 }}
+                          value={range.end}
+                          onChange={(e) => {
+                            const end = Number(e.target.value);
+                            const start = range.start >= end ? Math.max(0, end - 1) : range.start;
+                            setDateHourRanges((prev) => ({
+                              ...prev,
+                              [iso]: { start, end },
+                            }));
+                            setDateTimes((prev) => ({
+                              ...prev,
+                              [iso]: `${formatHourLabel(start)}–${formatHourLabel(end)}`,
+                            }));
+                          }}
+                        >
+                          {HOUR_OPTIONS.slice(1).map((opt) => (
+                            <option key={opt.hour} value={opt.hour}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1155,11 +2318,36 @@ export default function PortalPage() {
           </div>
 
           <div className="mo-panel">
+            <h2 className="mo-h2">Your Reference Lists (PDF)</h2>
+            <p className="mo-muted" style={{ marginBottom: 12 }}>
+              Download your Keep and Junk Pickup lists anytime to reference your decisions later.
+            </p>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="mo-btn mo-btn-secondary"
+                style={{ flex: 1, minWidth: 160 }}
+                onClick={() => handleDownloadDispositionPdf("keep")}
+              >
+                Download Keep Items PDF ({items.filter((i) => i.disposition === "keep").length})
+              </button>
+              <button
+                type="button"
+                className="mo-btn mo-btn-secondary"
+                style={{ flex: 1, minWidth: 160 }}
+                onClick={() => handleDownloadDispositionPdf("remove")}
+              >
+                Download Junk Pickup PDF ({items.filter((i) => i.disposition === "remove").length})
+              </button>
+            </div>
+          </div>
+
+          <div className="mo-panel">
             <div className="mo-panel-head">
               <div>
-                <h2 className="mo-h2">4. AI Marketplace Auto-Responder</h2>
+                <h2 className="mo-h2">4. AI Marketplace Auto-Responder (Test Example)</h2>
                 <p className="mo-muted">
-                  Automatically replies to buyer inquiries with item condition, availability, and your selected pickup dates ({selectedDates.join(", ") || "none selected"}).
+                  Preview how MovingOn replies to buyers using your selected pickup dates ({selectedDates.join(", ") || "none selected"}).
                 </p>
               </div>
               {confirmedPickupDate && (
@@ -1174,6 +2362,7 @@ export default function PortalPage() {
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
                   {items
                     .filter((i) => i.disposition === "sell")
+                    .slice(0, 3)
                     .map((item, idx) => {
                       const active = (chatItemId ?? items.filter((x) => x.disposition === "sell")[0]?.id) === item.id;
                       return (
@@ -1258,71 +2447,211 @@ export default function PortalPage() {
             )}
           </div>
         </main>
-      )}
+        );
+      })()}
 
       <style jsx global>{`
         body {
           margin: 0;
-          background: #f5f5f5;
-          color: #111111;
+          background:
+            radial-gradient(900px 600px at 15% 5%, rgba(46, 230, 214, 0.14), transparent 60%),
+            radial-gradient(750px 550px at 88% 20%, rgba(52, 245, 168, 0.1), transparent 58%),
+            radial-gradient(600px 500px at 50% 95%, rgba(14, 116, 144, 0.18), transparent 65%),
+            #030b14;
+          color: #eaf6f6;
           font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
         }
         .mo-app {
           min-height: 100vh;
-          background: #f5f5f5;
+          background: transparent;
+          padding-bottom: 48px;
         }
         .mo-header {
-          background: #ffffff;
-          border-bottom: 1px solid #e5e5e5;
-          padding: 16px 24px;
+          background: rgba(6, 20, 35, 0.84);
+          backdrop-filter: blur(16px);
+          border-bottom: 1px solid rgba(46, 230, 214, 0.2);
+          padding: 14px 20px;
           display: flex;
           align-items: center;
           justify-content: space-between;
           flex-wrap: wrap;
           gap: 12px;
+          position: sticky;
+          top: 0;
+          z-index: 30;
         }
         .mo-brand {
           font-size: 12px;
-          font-weight: 700;
-          letter-spacing: 0.14em;
-          color: #000000;
-          margin-right: 12px;
+          font-weight: 800;
+          letter-spacing: 0.16em;
+          color: #2ee6d6;
         }
         .mo-prop {
           font-size: 13px;
-          color: #666666;
+          color: #8fb3c4;
+        }
+        .mo-sound-btn {
+          padding: 4px 10px;
+          border-radius: 999px;
+          border: 1px solid rgba(46, 230, 214, 0.3);
+          background: rgba(46, 230, 214, 0.1);
+          color: #2ee6d6;
+          font-size: 11px;
+          font-weight: 700;
+          cursor: pointer;
         }
         .mo-steps {
           display: flex;
           gap: 8px;
+          flex-wrap: wrap;
         }
         .mo-step {
-          background: #ffffff;
-          border: 1px solid #e5e5e5;
-          color: #666666;
+          background: rgba(9, 28, 46, 0.72);
+          border: 1px solid rgba(46, 230, 214, 0.22);
+          color: #8fb3c4;
           padding: 8px 14px;
           border-radius: 999px;
           font-size: 13px;
-          font-weight: 500;
+          font-weight: 600;
           cursor: pointer;
+          transition: all 0.15s ease;
         }
         .mo-step.active {
-          background: #000000;
+          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
+          color: #03131c;
+          border-color: transparent;
+          box-shadow: 0 0 18px rgba(46, 230, 214, 0.32);
+        }
+        .mo-hud {
+          max-width: 820px;
+          margin: 16px auto 0;
+          padding: 14px 16px;
+          border-radius: 18px;
+          background: rgba(9, 28, 46, 0.76);
+          border: 1px solid rgba(46, 230, 214, 0.24);
+          backdrop-filter: blur(14px);
+          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+        }
+        .mo-hud-top {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          flex-wrap: wrap;
+          margin-bottom: 10px;
+        }
+        .mo-rank-pill {
+          display: inline-block;
+          padding: 4px 10px;
+          border-radius: 999px;
+          background: rgba(52, 245, 168, 0.16);
+          border: 1px solid rgba(52, 245, 168, 0.45);
+          color: #34f5a8;
+          font-size: 11px;
+          font-weight: 800;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+          margin-right: 8px;
+        }
+        .mo-hud-sub {
+          font-size: 12px;
+          color: #8fb3c4;
+        }
+        .mo-mission-bar {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-wrap: wrap;
+        }
+        .mo-mission-label {
+          font-size: 11px;
+          font-weight: 700;
+          color: #8fb3c4;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+        }
+        .mo-mission-pill {
+          padding: 4px 10px;
+          border-radius: 999px;
+          border: 1px solid rgba(46, 230, 214, 0.22);
+          background: rgba(3, 14, 26, 0.65);
+          color: #b7d7e6;
+          font-size: 11px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .mo-mission-pill.active {
+          background: rgba(46, 230, 214, 0.2);
+          border-color: #2ee6d6;
           color: #ffffff;
-          border-color: #000000;
+          box-shadow: 0 0 12px rgba(46, 230, 214, 0.25);
+        }
+        .mo-progress-track {
+          width: 100%;
+          height: 6px;
+          border-radius: 999px;
+          background: rgba(3, 14, 26, 0.85);
+          overflow: hidden;
+          margin-bottom: 12px;
+        }
+        .mo-progress-fill {
+          height: 100%;
+          border-radius: 999px;
+          background: linear-gradient(90deg, #2ee6d6 0%, #34f5a8 100%);
+          transition: width 0.35s ease;
+        }
+        .mo-hud-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+          gap: 10px;
+        }
+        .mo-hud-stat {
+          padding: 10px 12px;
+          border-radius: 12px;
+          background: rgba(3, 14, 26, 0.62);
+          border: 1px solid rgba(46, 230, 214, 0.14);
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+        }
+        .mo-hud-kicker {
+          font-size: 10px;
+          font-weight: 700;
+          letter-spacing: 0.1em;
+          color: #2ee6d6;
+        }
+        .mo-hud-stat strong {
+          font-size: 14px;
+          color: #ffffff;
+        }
+        .mo-toast {
+          position: fixed;
+          bottom: 24px;
+          left: 50%;
+          transform: translateX(-50%);
+          z-index: 60;
+          padding: 10px 18px;
+          border-radius: 999px;
+          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
+          color: #03131c;
+          font-size: 13px;
+          font-weight: 800;
+          box-shadow: 0 10px 30px rgba(46, 230, 214, 0.45);
         }
         .mo-main {
           max-width: 820px;
-          margin: 24px auto;
+          margin: 18px auto 0;
           padding: 0 16px;
           display: grid;
           gap: 20px;
         }
         .mo-panel {
-          background: #ffffff;
-          border: 1px solid #e5e5e5;
-          border-radius: 16px;
-          padding: 24px;
+          background: rgba(9, 28, 46, 0.78);
+          border: 1px solid rgba(46, 230, 214, 0.22);
+          border-radius: 18px;
+          padding: 22px;
+          backdrop-filter: blur(14px);
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
         }
         .mo-panel-head {
           display: flex;
@@ -1335,26 +2664,30 @@ export default function PortalPage() {
         .mo-h2 {
           margin: 0 0 4px;
           font-size: 18px;
-          font-weight: 600;
-          color: #000000;
+          font-weight: 700;
+          color: #ffffff;
         }
         .mo-muted {
           margin: 0;
           font-size: 13px;
-          color: #666666;
+          color: #8fb3c4;
         }
         .mo-camera-box {
           position: relative;
-          background: #111111;
-          border-radius: 16px;
+          background: #020810;
+          border-radius: 18px;
           overflow: hidden;
-          aspect-ratio: 16 / 9;
-          border: 1px solid #262626;
+          width: 100%;
+          height: 68vh;
+          min-height: 440px;
+          max-height: 780px;
+          border: 1px solid rgba(46, 230, 214, 0.38);
+          box-shadow: 0 0 36px rgba(46, 230, 214, 0.14);
         }
         .mo-video {
           width: 100%;
           height: 100%;
-          object-fit: cover;
+          object-fit: contain;
         }
         .mo-camera-overlay {
           position: absolute;
@@ -1365,21 +2698,22 @@ export default function PortalPage() {
           align-items: center;
         }
         .mo-badge {
-          background: #000000;
-          color: #ffffff;
+          background: rgba(3, 14, 26, 0.88);
+          color: #2ee6d6;
           font-size: 11px;
-          font-weight: 600;
-          letter-spacing: 0.08em;
+          font-weight: 700;
+          letter-spacing: 0.1em;
           padding: 6px 10px;
-          border-radius: 6px;
-          border: 1px solid #333333;
+          border-radius: 8px;
+          border: 1px solid rgba(46, 230, 214, 0.4);
         }
         .mo-cam-note {
-          background: rgba(255, 255, 255, 0.9);
-          color: #111111;
+          background: rgba(6, 20, 35, 0.88);
+          color: #eaf6f6;
+          border: 1px solid rgba(46, 230, 214, 0.25);
           font-size: 12px;
-          padding: 4px 10px;
-          border-radius: 6px;
+          padding: 5px 10px;
+          border-radius: 8px;
         }
         .mo-list {
           list-style: none;
@@ -1394,38 +2728,39 @@ export default function PortalPage() {
           justify-content: space-between;
           gap: 12px;
           padding: 12px 14px;
-          border: 1px solid #e5e5e5;
-          border-radius: 10px;
-          background: #fafafa;
+          border: 1px solid rgba(46, 230, 214, 0.18);
+          border-radius: 14px;
+          background: rgba(3, 14, 26, 0.62);
           flex-wrap: wrap;
         }
         .mo-tag {
           font-size: 12px;
-          font-weight: 600;
-          color: #111111;
-          background: #e5e5e5;
+          font-weight: 700;
+          color: #2ee6d6;
+          background: rgba(46, 230, 214, 0.14);
+          border: 1px solid rgba(46, 230, 214, 0.3);
           padding: 4px 10px;
           border-radius: 999px;
         }
         .mo-seg {
           display: inline-flex;
-          border: 1px solid #d4d4d4;
-          border-radius: 8px;
+          border: 1px solid rgba(46, 230, 214, 0.28);
+          border-radius: 10px;
           overflow: hidden;
-          background: #ffffff;
+          background: rgba(3, 14, 26, 0.85);
         }
         .mo-seg-btn {
           border: none;
           background: transparent;
-          color: #666666;
-          padding: 6px 12px;
+          color: #8fb3c4;
+          padding: 7px 12px;
           font-size: 13px;
-          font-weight: 500;
+          font-weight: 600;
           cursor: pointer;
         }
         .mo-seg-btn.active {
-          background: #000000;
-          color: #ffffff;
+          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
+          color: #03131c;
         }
         .mo-dates {
           display: flex;
@@ -1438,7 +2773,8 @@ export default function PortalPage() {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          background: #000000;
+          background: rgba(46, 230, 214, 0.18);
+          border: 1px solid rgba(46, 230, 214, 0.4);
           color: #ffffff;
           padding: 6px 12px;
           border-radius: 999px;
@@ -1447,18 +2783,18 @@ export default function PortalPage() {
         .mo-date-chip button {
           background: none;
           border: none;
-          color: #ffffff;
+          color: #2ee6d6;
           cursor: pointer;
           font-size: 15px;
           line-height: 1;
         }
         .mo-date-input {
           padding: 6px 10px;
-          border: 1px solid #d4d4d4;
+          border: 1px solid rgba(46, 230, 214, 0.28);
           border-radius: 8px;
           font-size: 13px;
-          background: #ffffff;
-          color: #000000;
+          background: rgba(3, 14, 26, 0.85);
+          color: #eaf6f6;
         }
         .mo-mp-bar {
           display: flex;
@@ -1467,7 +2803,7 @@ export default function PortalPage() {
           align-items: center;
           margin-bottom: 14px;
           padding-bottom: 14px;
-          border-bottom: 1px solid #e5e5e5;
+          border-bottom: 1px solid rgba(46, 230, 214, 0.16);
         }
         .mo-mp-btn {
           padding: 6px 12px;
@@ -1475,14 +2811,14 @@ export default function PortalPage() {
           font-size: 12px;
           font-weight: 600;
           cursor: pointer;
-          border: 1px solid #d4d4d4;
-          background: #ffffff;
-          color: #111111;
+          border: 1px solid rgba(46, 230, 214, 0.25);
+          background: rgba(3, 14, 26, 0.72);
+          color: #b7d7e6;
         }
         .mo-mp-btn.connected {
-          background: #000000;
-          color: #ffffff;
-          border-color: #000000;
+          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
+          color: #03131c;
+          border-color: transparent;
         }
         .mo-cal-header {
           display: flex;
@@ -1490,6 +2826,7 @@ export default function PortalPage() {
           align-items: center;
           margin: 14px 0 10px;
           font-size: 14px;
+          color: #ffffff;
         }
         .mo-cal-grid {
           display: grid;
@@ -1500,34 +2837,35 @@ export default function PortalPage() {
         .mo-cal-dow {
           text-align: center;
           font-size: 11px;
-          font-weight: 600;
-          color: #666666;
+          font-weight: 700;
+          color: #8fb3c4;
           padding-bottom: 4px;
         }
         .mo-cal-day {
           padding: 12px 0;
           border-radius: 10px;
-          border: 1px solid #e5e5e5;
-          background: #fafafa;
-          color: #111111;
+          border: 1px solid rgba(46, 230, 214, 0.18);
+          background: rgba(3, 14, 26, 0.65);
+          color: #eaf6f6;
           font-size: 13px;
           font-weight: 500;
           cursor: pointer;
           text-align: center;
         }
         .mo-cal-day:hover {
-          border-color: #000000;
+          border-color: #2ee6d6;
         }
         .mo-cal-day.active {
-          background: #000000;
-          color: #ffffff;
-          border-color: #000000;
-          font-weight: 600;
+          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
+          color: #03131c;
+          border-color: transparent;
+          font-weight: 700;
         }
         .mo-modal-backdrop {
           position: fixed;
           inset: 0;
-          background: rgba(0, 0, 0, 0.6);
+          background: rgba(2, 8, 16, 0.76);
+          backdrop-filter: blur(8px);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -1535,12 +2873,13 @@ export default function PortalPage() {
           z-index: 50;
         }
         .mo-modal {
-          background: #ffffff;
-          border-radius: 16px;
+          background: rgba(9, 28, 46, 0.96);
+          border-radius: 20px;
           padding: 28px;
-          max-width: 400px;
+          max-width: 420px;
           width: 100%;
-          border: 1px solid #e5e5e5;
+          border: 1px solid rgba(46, 230, 214, 0.32);
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
         }
         .mo-modal-actions {
           display: flex;
@@ -1551,30 +2890,45 @@ export default function PortalPage() {
           padding: 10px 16px;
           border-radius: 10px;
           font-size: 13px;
-          font-weight: 600;
+          font-weight: 700;
           cursor: pointer;
-          border: 1px solid #000000;
+          border: 1px solid transparent;
+          transition: transform 0.15s ease, box-shadow 0.15s ease;
         }
         .mo-btn:disabled {
-          opacity: 0.5;
+          opacity: 0.45;
           cursor: default;
         }
         .mo-btn-primary {
-          background: #000000;
-          color: #ffffff;
+          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
+          color: #03131c;
+          box-shadow: 0 0 18px rgba(46, 230, 214, 0.25);
         }
         .mo-btn-secondary {
-          background: #ffffff;
-          color: #000000;
-          border-color: #d4d4d4;
+          background: rgba(14, 42, 68, 0.78);
+          color: #eaf6f6;
+          border-color: rgba(46, 230, 214, 0.28);
+        }
+        .mo-input {
+          padding: 10px 12px;
+          border: 1px solid rgba(46, 230, 214, 0.25);
+          border-radius: 10px;
+          font-size: 13px;
+          background: rgba(3, 14, 26, 0.85);
+          color: #eaf6f6;
+          outline: none;
+        }
+        .mo-input:focus {
+          border-color: #2ee6d6;
         }
         .mo-error {
           max-width: 820px;
           margin: 16px auto 0;
-          background: #ffffff;
-          border: 1px solid #000000;
+          background: rgba(255, 107, 107, 0.12);
+          border: 1px solid rgba(255, 107, 107, 0.45);
+          color: #ffd1d1;
           padding: 10px 14px;
-          border-radius: 10px;
+          border-radius: 12px;
           font-size: 13px;
         }
       `}</style>

@@ -24,18 +24,27 @@ export async function POST(req: NextRequest) {
 
     const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
 
-    const prompt = `You are an estate-sale and moving-inventory AI assistant.
-Analyze this camera frame and identify distinct, sellable or movable household items visible (furniture, electronics, appliances, decor, tools, etc.).
-Do NOT include items already in this list: ${JSON.stringify(existingNames)}.
-Return ONLY a valid JSON array (no markdown fences) of up to 3 newly spotted items. Each object must have:
+    const prompt = `You are an estate-sale and moving-inventory AI assistant for Facebook Marketplace / Craigslist / OfferUp.
+Analyze this camera frame and identify ONLY clear, prominent, high-value sellable or movable items that are well-framed and mostly in view (e.g., furniture, TVs, appliances, bicycles, instruments, larger lamps/decor, or a single smaller item ONLY if the user is framing it clearly up close as the main subject).
+
+STRICT FILTERING RULES:
+- IGNORE small background clutter, knick-knacks, cups, mugs, bottles, remotes, cables, loose papers, books, pillows, or tiny objects in the background.
+- IGNORE blurry, heavily obscured, or mostly cut-off items.
+- BRANDS: NEVER guess, assume, or invent a brand name (e.g., IKEA, Sony, West Elm, Samsung) unless the brand logo or text is unmistakably, clearly legible in the photo. It is much better to use a clean, accurate generic description (e.g., "Wood Dining Table", "Black Office Chair", "Floor Lamp") than to guess a wrong brand.
+- Only return items that occupy a clear, substantial portion of the frame (at least ~15% of the frame width/height) and would make a good standalone Marketplace listing photo.
+- Already-detected items list: ${JSON.stringify(existingNames)}.
+  - If an item in the frame is one of the already-detected items AND is very clearly, cleanly framed right now, you MAY return it using the EXACT same "name" from the list so we can upgrade its photo.
+  - Otherwise, prioritize newly spotted prominent items.
+
+Return ONLY a valid JSON array (no markdown fences) of up to 2 prominent items currently well-framed in view. Each object must have:
 - "name": string (concise, descriptive, e.g. "Mid-Century Walnut Credenza")
 - "category": string (e.g. "Furniture", "Electronics", "Lighting", "Decor", "Appliances", "Tools")
 - "condition": "new" | "like_new" | "good" | "fair" | "poor"
-- "estimated_value": number (realistic resale USD estimate, integer)
-- "confidence_score": number (between 0.5 and 0.99)
+- "estimated_value": number (realistic FAST-SELL local pickup USD price on Facebook Marketplace/Craigslist to sell within 3-7 days — typically 65-80% of average used asking price, never retail price, integer)
+- "confidence_score": number (between 0.65 and 0.99)
 - "disposition": "sell" | "keep" | "remove"
-- "box_2d": [ymin, xmin, ymax, xmax] (4 integers from 0 to 1000 bounding the item in the frame)
-If no new clear items are visible, return [].`;
+- "box_2d": [ymin, xmin, ymax, xmax] (4 integers from 0 to 1000 tightly bounding the full item)
+If no clear, prominent new items are visible, return [].`;
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,

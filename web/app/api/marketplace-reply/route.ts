@@ -40,10 +40,18 @@ export async function POST(req: NextRequest) {
     const roundedPrice =
       price && price > 0 ? Math.max(5, Math.round(price / 5) * 5) : 0;
 
+    const formatShortDate = (iso: string) => {
+      const m = iso.match(/^\d{4}-(\d{2})-(\d{2})$/);
+      return m ? `${m[1]}/${m[2]}` : iso.replace(/\/\d{4}$/, "");
+    };
+
     const datesText =
       selectedDates.length > 0
         ? selectedDates
-            .map((d) => (dateTimes[d] ? `${d} (${dateTimes[d]})` : d))
+            .map((d) => {
+              const short = formatShortDate(d);
+              return dateTimes[d] ? `${short} (${dateTimes[d]})` : short;
+            })
             .join(", ")
         : "flexible upcoming dates";
 
@@ -58,20 +66,21 @@ Recent conversation:
 ${history.map((m) => `${m.role.toUpperCase()}: ${m.text}`).join("\n")}
 BUYER: ${buyerMessage}
 
-Write a casual, natural, human-sounding seller reply (1-2 short sentences) that:
+Write a genuinely nonchalant, informative, human-sounding seller reply (1-2 short sentences) that:
 1. Starts with "Hey" (never "Hi" or "Hello") ONLY on the first message (if there is prior conversation, don't greet again).
-2. Uses a calm, laid-back everyday tone — avoid exclamation marks, emojis, or overly enthusiastic bot-like phrasing.
-3. Never spell out the word "dollars" — always write prices like ${roundedPrice}$ (number followed by $).
-4. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
-5. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, politely decline and state that the price is firm.
-6. Share the seller's available pickup dates and time windows (${datesText}) when discussing pickup or availability.
-7. If the buyer confirms one of the available pickup dates/times, confirm the pickup and let them know you'll send the exact address before they head over.
+2. Uses a chill, genuinely nonchalant everyday tone — informative and helpful, never stiff, salesy, or overly enthusiastic; no exclamation marks or emojis.
+3. NEVER include the year when mentioning dates — always write short dates like 12/10 or 01/07 (never 2026-12-10 or 01/07/2027).
+4. Never spell out the word "dollars" — always write prices like ${roundedPrice}$ (number followed by $).
+5. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
+6. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, casually decline and let them know the price is firm.
+7. Share the seller's available pickup dates and time windows (${datesText}) when discussing pickup or availability.
+8. If the buyer confirms one of the available pickup dates/times, casually confirm the pickup and let them know you'll send the exact address before they head over.
 
 Return ONLY valid JSON (no markdown fences):
 {
   "reply": "your seller reply text",
   "pickupConfirmed": true or false,
-  "confirmedDate": "YYYY-MM-DD (time window) or null"
+  "confirmedDate": "MM/DD (time window) or null"
 }`;
 
     const response = await fetch(

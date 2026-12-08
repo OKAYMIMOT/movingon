@@ -34,6 +34,7 @@ export interface InventoryItem {
   requires_human_review: boolean;
   estimated_value: number | null;
   disposition: string;
+  image_url?: string;
 }
 
 export interface ClearanceReport {
