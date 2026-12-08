@@ -1010,7 +1010,7 @@ export default function PortalPage() {
     return diffSum / nextSig.length >= 3.5;
   }
 
-  const MAX_CONCURRENT_SCANS = 4;
+  const MAX_CONCURRENT_SCANS = 3;
 
   function updateQueuedCount() {
     const total = frameQueueRef.current.length + activeWorkersRef.current;
@@ -1023,8 +1023,6 @@ export default function PortalPage() {
   function captureAndEnqueueFrame(isManual = false) {
     const video = videoRef.current;
     if (!video?.srcObject || video.videoWidth === 0) return;
-    // Keep memory light on mobile Safari: cap pending queue at 6 frames
-    if (!isManual && frameQueueRef.current.length >= 6) return;
 
     const hiResCanvas = document.createElement("canvas");
     hiResCanvas.width = video.videoWidth;
@@ -1049,15 +1047,12 @@ export default function PortalPage() {
     aiCtx.drawImage(hiResCanvas, 0, 0, aiCanvas.width, aiCanvas.height);
     const aiImageBase64 = aiCanvas.toDataURL("image/jpeg", 0.55);
 
+    // Latest-first ring buffer: if busy, drop the oldest stale frame so we always analyze what's in view now
+    if (frameQueueRef.current.length >= 4) {
+      frameQueueRef.current.shift();
+    }
     frameQueueRef.current.push({ hiResCanvas, aiImageBase64, sharpness });
     setScanPhase("identifying");
-    setShutterFlash(true);
-    window.setTimeout(() => setShutterFlash(false), isManual ? 140 : 80);
-    if (isManual) {
-      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(20);
-      }
-    }
     updateQueuedCount();
     pumpScanQueue();
   }
@@ -1170,15 +1165,19 @@ export default function PortalPage() {
     sharpness: number;
   }) {
     const { hiResCanvas: canvas, aiImageBase64: imageBase64, sharpness } = job;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 7000);
     try {
       const res = await fetch("/api/identify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           imageBase64,
           existingNames: itemsRef.current.map((i) => i.name),
         }),
       });
+      window.clearTimeout(timeoutId);
       const data = (await res.json()) as {
         items?: Array<
           Omit<InventoryItem, "id" | "property_id" | "room_id"> & {
@@ -1382,6 +1381,7 @@ export default function PortalPage() {
         `Scan failed: ${err instanceof Error ? err.message : "Network error"}`
       );
     } finally {
+      window.clearTimeout(timeoutId);
       scanInFlightRef.current = false;
     }
   }
@@ -1456,7 +1456,7 @@ export default function PortalPage() {
           },
         ];
       });
-    }, 650);
+    }, 750);
 
     return () => {
       cancelled = true;
@@ -1869,20 +1869,6 @@ export default function PortalPage() {
         <main className="mo-main">
           <div className="mo-camera-box">
             <video ref={videoRef} autoPlay playsInline muted className="mo-video" />
-
-            {/* Subtle white shutter pulse on capture */}
-            {shutterFlash && (
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  background: "rgba(255,255,255,0.14)",
-                  pointerEvents: "none",
-                  zIndex: 24,
-                  transition: "opacity 0.1s ease",
-                }}
-              />
-            )}
 
             {/* Preparing overlay while camera stream initializes */}
             {cameraActive && !cameraReady && (
