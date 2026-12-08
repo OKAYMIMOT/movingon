@@ -897,13 +897,13 @@ export default function PortalPage() {
   function hasSceneChanged(nextSig: Uint8Array): boolean {
     const prevSig = lastScannedSigRef.current;
     if (!prevSig || prevSig.length !== nextSig.length) return true;
-    // Allow a periodic refresh every 8s even if mostly still
-    if (Date.now() - lastScanTimeRef.current > 8000) return true;
+    // Allow a periodic refresh every 3s even if mostly still
+    if (Date.now() - lastScanTimeRef.current > 3000) return true;
     let diffSum = 0;
     for (let i = 0; i < nextSig.length; i++) {
       diffSum += Math.abs(nextSig[i] - prevSig[i]);
     }
-    return diffSum / nextSig.length >= 7.5;
+    return diffSum / nextSig.length >= 3.5;
   }
 
   async function scanCurrentFrame() {
@@ -916,7 +916,7 @@ export default function PortalPage() {
       const captured = await captureSharpestHiResCanvas(video);
       if (!captured) return;
       const { canvas: hiResCanvas, sharpness } = captured;
-      if (sharpness < 3.5) {
+      if (sharpness < 2.0) {
         setScanStatus("Hold steady for a sharper photo...");
         return;
       }
