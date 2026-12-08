@@ -79,8 +79,8 @@ async function callGemini(
 
     lastStatus = response.status;
     lastErrText = await response.text();
-    // Only fall back to next model on rate-limit/quota (429) or model-not-found (404)
-    if (response.status !== 429 && response.status !== 404) {
+    // Fall back to next model on rate-limit/quota (429), not-found (404), or temporary overload (503)
+    if (response.status !== 429 && response.status !== 404 && response.status !== 503) {
       throw new Error(`Gemini API error (${response.status}): ${lastErrText}`);
     }
   }
