@@ -203,15 +203,17 @@ async function callOpenRouter(
   }
   const visionModels = [
     process.env.OPENROUTER_VISION_MODEL,
+    "meta/muse-ember-1.1:free",
+    "openrouter/free",
     "google/gemma-4-26b-a4b-it:free",
     "google/gemma-4-31b-it:free",
     "nvidia/nemotron-3.5-super-vl:free",
-    "meta/muse-ember-1.1:free",
   ].filter(Boolean) as string[];
   const textModels = [
     process.env.OPENROUTER_TEXT_MODEL,
+    "openrouter/free",
+    "meta/muse-ember-1.1:free",
     "google/gemma-4-26b-a4b-it:free",
-    "google/gemma-4-31b-it:free",
   ].filter(Boolean) as string[];
   const models = opts.imageBase64 ? visionModels : textModels;
 
