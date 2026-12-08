@@ -58,6 +58,16 @@ export default function PortalPage() {
   const [scanPhase, setScanPhase] = useState<
     "preparing" | "ready" | "blurry" | "identifying" | "captured"
   >("preparing");
+  const [queuedCount, setQueuedCount] = useState(0);
+  const [shutterFlash, setShutterFlash] = useState(false);
+  const activeWorkersRef = useRef(0);
+  const frameQueueRef = useRef<
+    Array<{
+      hiResCanvas: HTMLCanvasElement;
+      aiImageBase64: string;
+      sharpness: number;
+    }>
+  >([]);
   const itemFrameQualityRef = useRef<Record<string, number>>({});
   const confirmedUntilRef = useRef<number>(0);
   const lastScannedSigRef = useRef<Uint8Array | null>(null);
@@ -860,39 +870,82 @@ export default function PortalPage() {
     return diffSum / nextSig.length >= 3.5;
   }
 
-  async function scanCurrentFrame() {
+  const MAX_CONCURRENT_SCANS = 3;
+
+  function updateQueuedCount() {
+    const total = frameQueueRef.current.length + activeWorkersRef.current;
+    setQueuedCount(total);
+    if (total === 0) {
+      setScanPhase((prev) => (prev === "identifying" ? "ready" : prev));
+    }
+  }
+
+  function captureAndEnqueueFrame(isManual = false) {
     const video = videoRef.current;
     if (!video?.srcObject || video.videoWidth === 0) return;
-    if (scanInFlightRef.current) return;
-    scanInFlightRef.current = true;
-    setScanStatus("Scanning frame...");
-    try {
-      const hiResCanvas = document.createElement("canvas");
-      hiResCanvas.width = video.videoWidth;
-      hiResCanvas.height = video.videoHeight;
-      const hiCtx = hiResCanvas.getContext("2d");
-      if (!hiCtx) return;
-      hiCtx.drawImage(video, 0, 0, hiResCanvas.width, hiResCanvas.height);
-      const sharpness = computeSharpnessScore(hiResCanvas);
-      if (sharpness < 2.2) {
-        setScanPhase("blurry");
-        setScanStatus("Hold steady...");
-        return;
+    // Keep memory light on mobile Safari: cap pending queue at 6 frames
+    if (!isManual && frameQueueRef.current.length >= 6) return;
+
+    const hiResCanvas = document.createElement("canvas");
+    hiResCanvas.width = video.videoWidth;
+    hiResCanvas.height = video.videoHeight;
+    const hiCtx = hiResCanvas.getContext("2d");
+    if (!hiCtx) return;
+    hiCtx.drawImage(video, 0, 0, hiResCanvas.width, hiResCanvas.height);
+
+    const sharpness = computeSharpnessScore(hiResCanvas);
+    if (!isManual && sharpness < 2.0) {
+      setScanPhase("blurry");
+      setScanStatus("Hold steady");
+      return;
+    }
+
+    const aiCanvas = document.createElement("canvas");
+    const scale = Math.min(1, 448 / hiResCanvas.width);
+    aiCanvas.width = Math.round(hiResCanvas.width * scale);
+    aiCanvas.height = Math.round(hiResCanvas.height * scale);
+    const aiCtx = aiCanvas.getContext("2d");
+    if (!aiCtx) return;
+    aiCtx.drawImage(hiResCanvas, 0, 0, aiCanvas.width, aiCanvas.height);
+    const aiImageBase64 = aiCanvas.toDataURL("image/jpeg", 0.6);
+
+    frameQueueRef.current.push({ hiResCanvas, aiImageBase64, sharpness });
+    setScanPhase("identifying");
+    if (isManual) {
+      setShutterFlash(true);
+      window.setTimeout(() => setShutterFlash(false), 140);
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        navigator.vibrate(20);
       }
-      setScanPhase("identifying");
-      setScanStatus("Identifying...");
+    }
+    updateQueuedCount();
+    pumpScanQueue();
+  }
 
-      // Send a fast 448px copy to AI for rapid detection, while cropping from full-HD hiResCanvas
-      const aiCanvas = document.createElement("canvas");
-      const scale = Math.min(1, 448 / hiResCanvas.width);
-      aiCanvas.width = Math.round(hiResCanvas.width * scale);
-      aiCanvas.height = Math.round(hiResCanvas.height * scale);
-      const aiCtx = aiCanvas.getContext("2d");
-      if (!aiCtx) return;
-      aiCtx.drawImage(hiResCanvas, 0, 0, aiCanvas.width, aiCanvas.height);
-      const imageBase64 = aiCanvas.toDataURL("image/jpeg", 0.6);
-      const canvas = hiResCanvas;
+  function pumpScanQueue() {
+    while (
+      activeWorkersRef.current < MAX_CONCURRENT_SCANS &&
+      frameQueueRef.current.length > 0
+    ) {
+      const job = frameQueueRef.current.shift();
+      if (!job) break;
+      activeWorkersRef.current += 1;
+      updateQueuedCount();
+      void processQueuedFrame(job).finally(() => {
+        activeWorkersRef.current -= 1;
+        updateQueuedCount();
+        pumpScanQueue();
+      });
+    }
+  }
 
+  async function processQueuedFrame(job: {
+    hiResCanvas: HTMLCanvasElement;
+    aiImageBase64: string;
+    sharpness: number;
+  }) {
+    const { hiResCanvas: canvas, aiImageBase64: imageBase64, sharpness } = job;
+    try {
       const res = await fetch("/api/identify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1103,7 +1156,7 @@ export default function PortalPage() {
       const video = videoRef.current;
       const hasLiveStream = Boolean(video?.srcObject && video.videoWidth > 0);
       if (hasLiveStream) {
-        void scanCurrentFrame();
+        captureAndEnqueueFrame(false);
         return;
       }
       if (idx >= detectedPool.length) {
@@ -1124,7 +1177,7 @@ export default function PortalPage() {
           },
         ];
       });
-    }, 550);
+    }, 1100);
 
     return () => {
       cancelled = true;
@@ -1515,6 +1568,19 @@ export default function PortalPage() {
           <div className="mo-camera-box">
             <video ref={videoRef} autoPlay playsInline muted className="mo-video" />
 
+            {/* Subtle white shutter flash on manual snap */}
+            {shutterFlash && (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background: "rgba(255,255,255,0.35)",
+                  pointerEvents: "none",
+                  zIndex: 24,
+                }}
+              />
+            )}
+
             {/* Preparing overlay while camera stream initializes */}
             {cameraActive && !cameraReady && (
               <div
@@ -1686,9 +1752,11 @@ export default function PortalPage() {
                       ? captureToast
                       : scanPhase === "blurry"
                         ? "Hold steady"
-                        : scanPhase === "identifying"
-                          ? "Identifying..."
-                          : "Point at an item"}
+                        : queuedCount > 0
+                          ? `Walk slowly · ${items.length} saved · ${queuedCount} analyzing`
+                          : items.length > 0
+                            ? `Walk slowly · ${items.length} saved`
+                            : "Walk slowly around the room"}
               </div>
               {cameraError && (
                 <div
@@ -1794,10 +1862,9 @@ export default function PortalPage() {
                 {cameraActive && cameraReady && (
                   <button
                     className="mo-btn"
-                    onClick={() => void scanCurrentFrame()}
-                    disabled={scanPhase === "identifying"}
+                    onClick={() => captureAndEnqueueFrame(true)}
                   >
-                    {scanPhase === "identifying" ? "Scanning..." : "Snap Now"}
+                    Snap
                   </button>
                 )}
                 <button
