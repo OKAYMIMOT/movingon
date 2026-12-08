@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cleanJsonText, generateStructuredJson } from "../../../lib/aiProvider";
 
 export async function POST(req: NextRequest) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: "GEMINI_API_KEY is not configured" },
-      { status: 500 }
-    );
-  }
-
   try {
     const { imageBase64, existingNames = [] } = (await req.json()) as {
       imageBase64?: string;
@@ -46,57 +39,30 @@ Return ONLY a valid JSON array (no markdown fences) of up to 2 prominent items c
 - "box_2d": [ymin, xmin, ymax, xmax] (4 integers from 0 to 1000 tightly bounding the full item)
 If no clear, prominent new items are visible, return [].`;
 
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                {
-                  inline_data: {
-                    mime_type: "image/jpeg",
-                    data: base64Data,
-                  },
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
-
-    if (!response.ok) {
-      const errText = await response.text();
-      return NextResponse.json(
-        { error: `Gemini API error: ${response.status}`, details: errText },
-        { status: 502 }
-      );
-    }
-
-    const data = await response.json();
-    const rawText: string =
-      data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "[]";
+    const { rawText, providerUsed } = await generateStructuredJson({
+      prompt,
+      imageBase64: base64Data,
+      temperature: 0.2,
+    });
 
     let parsed: unknown[] = [];
     try {
-      const cleaned = rawText.replace(/```json|```/g, "").trim();
+      const cleaned = cleanJsonText(rawText);
       const maybeArray = JSON.parse(cleaned);
       if (Array.isArray(maybeArray)) {
         parsed = maybeArray;
+      } else if (
+        maybeArray &&
+        typeof maybeArray === "object" &&
+        Array.isArray((maybeArray as { items?: unknown[] }).items)
+      ) {
+        parsed = (maybeArray as { items: unknown[] }).items;
       }
     } catch {
       parsed = [];
     }
 
-    return NextResponse.json({ items: parsed });
+    return NextResponse.json({ items: parsed, provider: providerUsed });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Unknown error" },

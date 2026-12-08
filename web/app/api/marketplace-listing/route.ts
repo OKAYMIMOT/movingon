@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cleanJsonText, generateStructuredJson } from "../../../lib/aiProvider";
 
 export async function POST(req: NextRequest) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: "GEMINI_API_KEY is not configured" },
-      { status: 500 }
-    );
-  }
-
   try {
     const {
       itemName,
@@ -55,44 +48,16 @@ Return ONLY valid JSON (no markdown fences):
   "description": "..."
 }`;
 
-    const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-    if (imageBase64 && imageBase64.startsWith("data:image/")) {
-      const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
-      parts.push({
-        inline_data: {
-          mime_type: "image/jpeg",
-          data: base64Data,
-        },
-      });
-    }
+    const { rawText, providerUsed } = await generateStructuredJson({
+      prompt,
+      imageBase64:
+        imageBase64 && imageBase64.startsWith("data:image/")
+          ? imageBase64
+          : undefined,
+      temperature: 0.4,
+    });
 
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: {
-            temperature: 0.4,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
-
-    if (!response.ok) {
-      const errText = await response.text();
-      return NextResponse.json(
-        { error: `Gemini API error: ${response.status}`, details: errText },
-        { status: 502 }
-      );
-    }
-
-    const data = await response.json();
-    const rawText: string =
-      data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
-    const cleaned = rawText.replace(/```json|```/g, "").trim();
+    const cleaned = cleanJsonText(rawText);
     const parsed = JSON.parse(cleaned) as {
       title?: string;
       description?: string;
@@ -103,6 +68,7 @@ Return ONLY valid JSON (no markdown fences):
       description:
         parsed.description ||
         `${itemName} in ${condition} condition.\n• Clean and ready for a new home\n• Price is firm (${roundedPrice}$). Local pickup.`,
+      provider: providerUsed,
     });
   } catch (err) {
     return NextResponse.json(

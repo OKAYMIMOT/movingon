@@ -19,16 +19,6 @@ import {
   createBooking,
 } from "../../lib/api";
 
-import {
-  CONSERVATION_MISSIONS,
-  ConservationMissionId,
-  calculateOceanImpact,
-  getMissionById,
-  playReefChime,
-  playSonarPing,
-  playWaterDrop,
-} from "../../lib/oceanImpact";
-
 type Step = "camera" | "review" | "schedule";
 
 export default function PortalPage() {
@@ -46,21 +36,6 @@ export default function PortalPage() {
   // Active flow state
   const [step, setStep] = useState<Step>("camera");
   const [property, setProperty] = useState<Property | null>(null);
-  const [missionId, setMissionId] =
-    useState<ConservationMissionId>("ocean-cleanup");
-  const [soundMuted, setSoundMuted] = useState(false);
-  const [impactToast, setImpactToast] = useState<string | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
-
-  function triggerImpactToast(msg: string) {
-    setImpactToast(msg);
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setImpactToast(null);
-    }, 2800);
-  }
 
   // Camera & live detection state
   const [showCameraModal, setShowCameraModal] = useState(true);
@@ -79,7 +54,6 @@ export default function PortalPage() {
     }>
   >([]);
   const itemFrameQualityRef = useRef<Record<string, number>>({});
-  const lastScannedThumbRef = useRef<Uint8ClampedArray | null>(null);
   const confirmedUntilRef = useRef<number>(0);
   const smoothTrackBoxRef = useRef<[number, number, number, number]>([
     180, 160, 820, 840,
@@ -124,40 +98,10 @@ export default function PortalPage() {
     "2026-12-10": { start: 14, end: 17 },
     "2026-12-12": { start: 10, end: 13 },
   });
-  const [moveOutDate, setMoveOutDate] = useState<string>("2026-12-21");
-
-  function getMoveOutPricingMeta() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const target = moveOutDate ? new Date(`${moveOutDate}T00:00:00`) : null;
-    if (!target || Number.isNaN(target.getTime())) {
-      return { daysLeft: 14, multiplier: 1, label: "Fair Market" };
-    }
-    const daysLeft = Math.ceil(
-      (target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-    );
-    if (daysLeft <= 2) {
-      return { daysLeft, multiplier: 0.65, label: "Clearance (≤2d)" };
-    }
-    if (daysLeft <= 7) {
-      return { daysLeft, multiplier: 0.85, label: "Fast Sell (≤7d)" };
-    }
-    return { daysLeft, multiplier: 1, label: "Fair Market" };
-  }
-
   function roundToNearest5(val?: number | null) {
     if (!val || val <= 0) return 0;
-    const { multiplier } = getMoveOutPricingMeta();
-    return Math.max(5, Math.round((val * multiplier) / 5) * 5);
+    return Math.max(5, Math.round(val / 5) * 5);
   }
-
-  const sellTotalEst = items
-    .filter((i) => i.disposition === "sell")
-    .reduce((sum, i) => sum + roundToNearest5(i.estimated_value ?? 0), 0);
-  const junkCountEst = items.filter((i) => i.disposition === "remove").length;
-  const junkCostEst = junkCountEst > 0 ? Math.min(450, 125 + junkCountEst * 35) : 0;
-  const netCashBackEst = sellTotalEst - junkCostEst;
-  const pricingMeta = getMoveOutPricingMeta();
   const [providers, setProviders] = useState<ServiceProvider[]>([]);
   const [bookedProviderIds, setBookedProviderIds] = useState<number[]>([]);
   const [ordersPlaced, setOrdersPlaced] = useState(false);
@@ -907,37 +851,6 @@ export default function PortalPage() {
     return () => window.clearInterval(timer);
   }, [step, cameraActive]);
 
-  function getMiniLumaThumb(canvas: HTMLCanvasElement): Uint8ClampedArray | null {
-    const w = 32;
-    const h = 24;
-    const tmp = document.createElement("canvas");
-    tmp.width = w;
-    tmp.height = h;
-    const tctx = tmp.getContext("2d");
-    if (!tctx) return null;
-    tctx.drawImage(canvas, 0, 0, w, h);
-    const { data } = tctx.getImageData(0, 0, w, h);
-    const luma = new Uint8ClampedArray(w * h);
-    for (let i = 0; i < w * h; i++) {
-      const p = i * 4;
-      luma[i] = Math.round(data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114);
-    }
-    return luma;
-  }
-
-  function frameChangedSignificantly(
-    prev: Uint8ClampedArray | null,
-    curr: Uint8ClampedArray | null
-  ): boolean {
-    if (!prev || !curr || prev.length !== curr.length) return true;
-    let diffSum = 0;
-    for (let i = 0; i < curr.length; i++) {
-      diffSum += Math.abs(curr[i] - prev[i]);
-    }
-    const meanDiff = diffSum / curr.length;
-    return meanDiff >= 7.5;
-  }
-
   async function scanCurrentFrame() {
     const video = videoRef.current;
     if (!video?.srcObject || video.videoWidth === 0) return;
@@ -952,13 +865,6 @@ export default function PortalPage() {
         setScanStatus("Hold steady for a sharper photo...");
         return;
       }
-
-      // Scene-change gate: skip redundant AI calls when camera hasn't moved to a new angle/item
-      const currThumb = getMiniLumaThumb(hiResCanvas);
-      if (!frameChangedSignificantly(lastScannedThumbRef.current, currThumb)) {
-        return;
-      }
-      lastScannedThumbRef.current = currThumb;
 
       // Send a fast 640px copy to AI for rapid detection, while cropping from full-HD hiResCanvas
       const aiCanvas = document.createElement("canvas");
@@ -1393,11 +1299,8 @@ export default function PortalPage() {
         <style jsx global>{`
           body {
             margin: 0;
-            background:
-              radial-gradient(900px 600px at 15% 10%, rgba(46, 230, 214, 0.14), transparent 60%),
-              radial-gradient(750px 550px at 85% 25%, rgba(52, 245, 168, 0.11), transparent 58%),
-              #030b14;
-            color: #eaf6f6;
+            background: #f5f5f5;
+            color: #111111;
             font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
           }
           .mo-shell {
@@ -1406,35 +1309,34 @@ export default function PortalPage() {
             align-items: center;
             justify-content: center;
             padding: 24px;
-            background: transparent;
+            background: #f5f5f5;
           }
           .mo-card {
-            background: rgba(9, 28, 46, 0.82);
-            border: 1px solid rgba(46, 230, 214, 0.28);
-            border-radius: 20px;
+            background: #ffffff;
+            border: 1px solid #e5e5e5;
+            border-radius: 16px;
             padding: 32px;
             width: 100%;
             max-width: 440px;
-            backdrop-filter: blur(18px);
-            box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45), 0 0 32px rgba(46, 230, 214, 0.08);
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.04);
           }
           .mo-brand {
             font-size: 11px;
             font-weight: 700;
-            letter-spacing: 0.16em;
-            color: #2ee6d6;
+            letter-spacing: 0.14em;
+            color: #666666;
             margin-bottom: 12px;
           }
           .mo-h1 {
             margin: 0 0 6px;
-            font-size: 26px;
-            font-weight: 700;
-            color: #ffffff;
+            font-size: 24px;
+            font-weight: 600;
+            color: #000000;
           }
           .mo-sub {
             margin: 0 0 24px;
             font-size: 14px;
-            color: #8fb3c4;
+            color: #666666;
           }
           .mo-form {
             display: grid;
@@ -1444,58 +1346,53 @@ export default function PortalPage() {
             width: 100%;
             box-sizing: border-box;
             padding: 12px 14px;
-            border: 1px solid rgba(46, 230, 214, 0.25);
-            border-radius: 12px;
+            border: 1px solid #d4d4d4;
+            border-radius: 10px;
             font-size: 14px;
-            background: rgba(3, 14, 26, 0.85);
-            color: #eaf6f6;
+            background: #ffffff;
+            color: #000000;
             outline: none;
           }
-          .mo-input::placeholder {
-            color: #6b8ea0;
-          }
           .mo-input:focus {
-            border-color: #2ee6d6;
-            box-shadow: 0 0 0 3px rgba(46, 230, 214, 0.15);
+            border-color: #000000;
           }
           .mo-btn {
             padding: 12px 16px;
-            border-radius: 12px;
+            border-radius: 10px;
             font-size: 14px;
-            font-weight: 700;
+            font-weight: 600;
             cursor: pointer;
-            border: 1px solid transparent;
-            transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+            border: 1px solid #000000;
+            transition: opacity 0.15s;
           }
           .mo-btn:hover {
-            transform: translateY(-1px);
+            opacity: 0.85;
           }
           .mo-btn-primary {
-            background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
-            color: #03131c;
-            box-shadow: 0 0 22px rgba(46, 230, 214, 0.28);
+            background: #000000;
+            color: #ffffff;
           }
           .mo-btn-secondary {
-            background: rgba(14, 42, 68, 0.72);
-            color: #eaf6f6;
-            border-color: rgba(46, 230, 214, 0.28);
+            background: #ffffff;
+            color: #000000;
+            border-color: #d4d4d4;
           }
           .mo-link {
             margin-top: 16px;
             background: none;
             border: none;
-            color: #8fb3c4;
+            color: #666666;
             font-size: 13px;
             cursor: pointer;
             padding: 0;
             text-decoration: underline;
           }
           .mo-error {
-            background: rgba(255, 107, 107, 0.12);
-            border: 1px solid rgba(255, 107, 107, 0.45);
-            color: #ffd1d1;
+            background: #f5f5f5;
+            border: 1px solid #111111;
+            color: #111111;
             padding: 10px 12px;
-            border-radius: 10px;
+            border-radius: 8px;
             font-size: 13px;
             margin-bottom: 16px;
           }
@@ -1505,117 +1402,40 @@ export default function PortalPage() {
   }
 
   // 2. MAIN WORKSPACE (CAMERA -> REVIEW -> SCHEDULE & JUNK REMOVAL)
-  const activeMission = getMissionById(missionId);
-  const oceanImpact = calculateOceanImpact(items, missionId);
-
   return (
     <div className="mo-app">
       <header className="mo-header">
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <span className="mo-brand">MOVINGON · FIELD STATION</span>
+        <div>
+          <span className="mo-brand">MOVINGON</span>
           <span className="mo-prop">{property?.address}</span>
-          <button
-            type="button"
-            className="mo-sound-btn"
-            onClick={() => {
-              const next = !soundMuted;
-              setSoundMuted(next);
-              if (!next) playWaterDrop(false);
-            }}
-            title={soundMuted ? "Unmute ocean sonar chimes" : "Mute ocean sonar chimes"}
-          >
-            {soundMuted ? "Sound: Off" : "Sonar: On"}
-          </button>
         </div>
         <div className="mo-steps">
           <button
             className={`mo-step ${step === "camera" ? "active" : ""}`}
-            onClick={() => {
-              playWaterDrop(soundMuted);
-              setStep("camera");
-            }}
+            onClick={() => setStep("camera")}
           >
-            1. Sonar Scan
+            1. Scan
           </button>
           <button
             className={`mo-step ${step === "review" ? "active" : ""}`}
             onClick={() => {
               stopCamera();
-              playReefChime(soundMuted);
               setStep("review");
             }}
           >
-            2. Sort ({items.length})
+            2. Choose ({items.length})
           </button>
           <button
             className={`mo-step ${step === "schedule" ? "active" : ""}`}
             onClick={() => {
               stopCamera();
-              playReefChime(soundMuted);
               setStep("schedule");
             }}
           >
-            3. Launch &amp; Pickups
+            3. Orders &amp; Pickups
           </button>
         </div>
       </header>
-
-      {/* EARTH & OCEAN LIVE IMPACT HUD + NONPROFIT MISSION PICKER */}
-      <section className="mo-hud">
-        <div className="mo-hud-top">
-          <div>
-            <span className="mo-rank-pill">{oceanImpact.rankTitle}</span>
-            <span className="mo-hud-sub">
-              {oceanImpact.totalCataloged} cataloged · next rank at {oceanImpact.nextRankAt}
-            </span>
-          </div>
-          <div className="mo-mission-bar">
-            <span className="mo-mission-label">Cause:</span>
-            {CONSERVATION_MISSIONS.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`mo-mission-pill ${missionId === m.id ? "active" : ""}`}
-                onClick={() => {
-                  setMissionId(m.id);
-                  playWaterDrop(soundMuted);
-                  triggerImpactToast(`Mission set: ${m.name}`);
-                }}
-              >
-                {m.shortName}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="mo-progress-track">
-          <div
-            className="mo-progress-fill"
-            style={{ width: `${Math.max(6, oceanImpact.rankProgressPct)}%` }}
-          />
-        </div>
-
-        <div className="mo-hud-grid">
-          <div className="mo-hud-stat">
-            <span className="mo-hud-kicker">LANDFILL DIVERTED</span>
-            <strong>{oceanImpact.divertedLbs} lbs</strong>
-          </div>
-          <div className="mo-hud-stat">
-            <span className="mo-hud-kicker">CO₂ PREVENTED</span>
-            <strong>{oceanImpact.co2SavedKg} kg</strong>
-          </div>
-          <div className="mo-hud-stat">
-            <span className="mo-hud-kicker">NONPROFIT IMPACT ({activeMission.badge})</span>
-            <strong>
-              {oceanImpact.missionUnits > 0
-                ? `${oceanImpact.missionUnits} ${activeMission.unitLabel}`
-                : `Mark Sell items to fund ${activeMission.shortName}`}
-            </strong>
-          </div>
-        </div>
-      </section>
-
-      {impactToast && <div className="mo-toast">{impactToast}</div>}
 
       {error && <div className="mo-error">{error}</div>}
 
@@ -1785,41 +1605,6 @@ export default function PortalPage() {
               >
                 Resume Scanning
               </button>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                padding: "10px 12px",
-                marginBottom: 14,
-                borderRadius: 10,
-                border: "1px solid #e5e5e5",
-                background: "#fafafa",
-                fontSize: 13,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <label style={{ fontWeight: 600 }}>Move-Out Date:</label>
-                <input
-                  type="date"
-                  className="mo-input"
-                  style={{ width: "auto", padding: "4px 8px", fontSize: 12 }}
-                  value={moveOutDate}
-                  onChange={(e) => setMoveOutDate(e.target.value)}
-                />
-                <span className="mo-tag">{pricingMeta.label}</span>
-              </div>
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-                <span>Sell: <strong>{sellTotalEst}$</strong></span>
-                <span>Junk Est: <strong>{junkCostEst}$</strong></span>
-                <span style={{ color: netCashBackEst >= 0 ? "#15803d" : "#b91c1c", fontWeight: 700 }}>
-                  Net Cash Back: {netCashBackEst}$
-                </span>
-              </div>
             </div>
 
             <ul className="mo-list">
@@ -2453,205 +2238,66 @@ export default function PortalPage() {
       <style jsx global>{`
         body {
           margin: 0;
-          background:
-            radial-gradient(900px 600px at 15% 5%, rgba(46, 230, 214, 0.14), transparent 60%),
-            radial-gradient(750px 550px at 88% 20%, rgba(52, 245, 168, 0.1), transparent 58%),
-            radial-gradient(600px 500px at 50% 95%, rgba(14, 116, 144, 0.18), transparent 65%),
-            #030b14;
-          color: #eaf6f6;
+          background: #f5f5f5;
+          color: #111111;
           font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
         }
         .mo-app {
           min-height: 100vh;
-          background: transparent;
-          padding-bottom: 48px;
+          background: #f5f5f5;
         }
         .mo-header {
-          background: rgba(6, 20, 35, 0.84);
-          backdrop-filter: blur(16px);
-          border-bottom: 1px solid rgba(46, 230, 214, 0.2);
-          padding: 14px 20px;
+          background: #ffffff;
+          border-bottom: 1px solid #e5e5e5;
+          padding: 16px 24px;
           display: flex;
           align-items: center;
           justify-content: space-between;
           flex-wrap: wrap;
           gap: 12px;
-          position: sticky;
-          top: 0;
-          z-index: 30;
         }
         .mo-brand {
           font-size: 12px;
-          font-weight: 800;
-          letter-spacing: 0.16em;
-          color: #2ee6d6;
+          font-weight: 700;
+          letter-spacing: 0.14em;
+          color: #000000;
+          margin-right: 12px;
         }
         .mo-prop {
           font-size: 13px;
-          color: #8fb3c4;
-        }
-        .mo-sound-btn {
-          padding: 4px 10px;
-          border-radius: 999px;
-          border: 1px solid rgba(46, 230, 214, 0.3);
-          background: rgba(46, 230, 214, 0.1);
-          color: #2ee6d6;
-          font-size: 11px;
-          font-weight: 700;
-          cursor: pointer;
+          color: #666666;
         }
         .mo-steps {
           display: flex;
           gap: 8px;
-          flex-wrap: wrap;
         }
         .mo-step {
-          background: rgba(9, 28, 46, 0.72);
-          border: 1px solid rgba(46, 230, 214, 0.22);
-          color: #8fb3c4;
+          background: #ffffff;
+          border: 1px solid #e5e5e5;
+          color: #666666;
           padding: 8px 14px;
           border-radius: 999px;
           font-size: 13px;
-          font-weight: 600;
+          font-weight: 500;
           cursor: pointer;
-          transition: all 0.15s ease;
         }
         .mo-step.active {
-          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
-          color: #03131c;
-          border-color: transparent;
-          box-shadow: 0 0 18px rgba(46, 230, 214, 0.32);
-        }
-        .mo-hud {
-          max-width: 820px;
-          margin: 16px auto 0;
-          padding: 14px 16px;
-          border-radius: 18px;
-          background: rgba(9, 28, 46, 0.76);
-          border: 1px solid rgba(46, 230, 214, 0.24);
-          backdrop-filter: blur(14px);
-          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
-        }
-        .mo-hud-top {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-          flex-wrap: wrap;
-          margin-bottom: 10px;
-        }
-        .mo-rank-pill {
-          display: inline-block;
-          padding: 4px 10px;
-          border-radius: 999px;
-          background: rgba(52, 245, 168, 0.16);
-          border: 1px solid rgba(52, 245, 168, 0.45);
-          color: #34f5a8;
-          font-size: 11px;
-          font-weight: 800;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          margin-right: 8px;
-        }
-        .mo-hud-sub {
-          font-size: 12px;
-          color: #8fb3c4;
-        }
-        .mo-mission-bar {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          flex-wrap: wrap;
-        }
-        .mo-mission-label {
-          font-size: 11px;
-          font-weight: 700;
-          color: #8fb3c4;
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-        }
-        .mo-mission-pill {
-          padding: 4px 10px;
-          border-radius: 999px;
-          border: 1px solid rgba(46, 230, 214, 0.22);
-          background: rgba(3, 14, 26, 0.65);
-          color: #b7d7e6;
-          font-size: 11px;
-          font-weight: 600;
-          cursor: pointer;
-        }
-        .mo-mission-pill.active {
-          background: rgba(46, 230, 214, 0.2);
-          border-color: #2ee6d6;
+          background: #000000;
           color: #ffffff;
-          box-shadow: 0 0 12px rgba(46, 230, 214, 0.25);
-        }
-        .mo-progress-track {
-          width: 100%;
-          height: 6px;
-          border-radius: 999px;
-          background: rgba(3, 14, 26, 0.85);
-          overflow: hidden;
-          margin-bottom: 12px;
-        }
-        .mo-progress-fill {
-          height: 100%;
-          border-radius: 999px;
-          background: linear-gradient(90deg, #2ee6d6 0%, #34f5a8 100%);
-          transition: width 0.35s ease;
-        }
-        .mo-hud-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-          gap: 10px;
-        }
-        .mo-hud-stat {
-          padding: 10px 12px;
-          border-radius: 12px;
-          background: rgba(3, 14, 26, 0.62);
-          border: 1px solid rgba(46, 230, 214, 0.14);
-          display: flex;
-          flex-direction: column;
-          gap: 3px;
-        }
-        .mo-hud-kicker {
-          font-size: 10px;
-          font-weight: 700;
-          letter-spacing: 0.1em;
-          color: #2ee6d6;
-        }
-        .mo-hud-stat strong {
-          font-size: 14px;
-          color: #ffffff;
-        }
-        .mo-toast {
-          position: fixed;
-          bottom: 24px;
-          left: 50%;
-          transform: translateX(-50%);
-          z-index: 60;
-          padding: 10px 18px;
-          border-radius: 999px;
-          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
-          color: #03131c;
-          font-size: 13px;
-          font-weight: 800;
-          box-shadow: 0 10px 30px rgba(46, 230, 214, 0.45);
+          border-color: #000000;
         }
         .mo-main {
           max-width: 820px;
-          margin: 18px auto 0;
+          margin: 24px auto;
           padding: 0 16px;
           display: grid;
           gap: 20px;
         }
         .mo-panel {
-          background: rgba(9, 28, 46, 0.78);
-          border: 1px solid rgba(46, 230, 214, 0.22);
-          border-radius: 18px;
-          padding: 22px;
-          backdrop-filter: blur(14px);
-          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+          background: #ffffff;
+          border: 1px solid #e5e5e5;
+          border-radius: 16px;
+          padding: 24px;
         }
         .mo-panel-head {
           display: flex;
@@ -2664,25 +2310,24 @@ export default function PortalPage() {
         .mo-h2 {
           margin: 0 0 4px;
           font-size: 18px;
-          font-weight: 700;
-          color: #ffffff;
+          font-weight: 600;
+          color: #000000;
         }
         .mo-muted {
           margin: 0;
           font-size: 13px;
-          color: #8fb3c4;
+          color: #666666;
         }
         .mo-camera-box {
           position: relative;
-          background: #020810;
-          border-radius: 18px;
+          background: #111111;
+          border-radius: 16px;
           overflow: hidden;
           width: 100%;
           height: 68vh;
           min-height: 440px;
           max-height: 780px;
-          border: 1px solid rgba(46, 230, 214, 0.38);
-          box-shadow: 0 0 36px rgba(46, 230, 214, 0.14);
+          border: 1px solid #262626;
         }
         .mo-video {
           width: 100%;
@@ -2698,22 +2343,21 @@ export default function PortalPage() {
           align-items: center;
         }
         .mo-badge {
-          background: rgba(3, 14, 26, 0.88);
-          color: #2ee6d6;
+          background: #000000;
+          color: #ffffff;
           font-size: 11px;
-          font-weight: 700;
-          letter-spacing: 0.1em;
+          font-weight: 600;
+          letter-spacing: 0.08em;
           padding: 6px 10px;
-          border-radius: 8px;
-          border: 1px solid rgba(46, 230, 214, 0.4);
+          border-radius: 6px;
+          border: 1px solid #333333;
         }
         .mo-cam-note {
-          background: rgba(6, 20, 35, 0.88);
-          color: #eaf6f6;
-          border: 1px solid rgba(46, 230, 214, 0.25);
+          background: rgba(255, 255, 255, 0.9);
+          color: #111111;
           font-size: 12px;
-          padding: 5px 10px;
-          border-radius: 8px;
+          padding: 4px 10px;
+          border-radius: 6px;
         }
         .mo-list {
           list-style: none;
@@ -2728,39 +2372,38 @@ export default function PortalPage() {
           justify-content: space-between;
           gap: 12px;
           padding: 12px 14px;
-          border: 1px solid rgba(46, 230, 214, 0.18);
-          border-radius: 14px;
-          background: rgba(3, 14, 26, 0.62);
+          border: 1px solid #e5e5e5;
+          border-radius: 10px;
+          background: #fafafa;
           flex-wrap: wrap;
         }
         .mo-tag {
           font-size: 12px;
-          font-weight: 700;
-          color: #2ee6d6;
-          background: rgba(46, 230, 214, 0.14);
-          border: 1px solid rgba(46, 230, 214, 0.3);
+          font-weight: 600;
+          color: #111111;
+          background: #e5e5e5;
           padding: 4px 10px;
           border-radius: 999px;
         }
         .mo-seg {
           display: inline-flex;
-          border: 1px solid rgba(46, 230, 214, 0.28);
-          border-radius: 10px;
+          border: 1px solid #d4d4d4;
+          border-radius: 8px;
           overflow: hidden;
-          background: rgba(3, 14, 26, 0.85);
+          background: #ffffff;
         }
         .mo-seg-btn {
           border: none;
           background: transparent;
-          color: #8fb3c4;
-          padding: 7px 12px;
+          color: #666666;
+          padding: 6px 12px;
           font-size: 13px;
-          font-weight: 600;
+          font-weight: 500;
           cursor: pointer;
         }
         .mo-seg-btn.active {
-          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
-          color: #03131c;
+          background: #000000;
+          color: #ffffff;
         }
         .mo-dates {
           display: flex;
@@ -2773,8 +2416,7 @@ export default function PortalPage() {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          background: rgba(46, 230, 214, 0.18);
-          border: 1px solid rgba(46, 230, 214, 0.4);
+          background: #000000;
           color: #ffffff;
           padding: 6px 12px;
           border-radius: 999px;
@@ -2783,18 +2425,18 @@ export default function PortalPage() {
         .mo-date-chip button {
           background: none;
           border: none;
-          color: #2ee6d6;
+          color: #ffffff;
           cursor: pointer;
           font-size: 15px;
           line-height: 1;
         }
         .mo-date-input {
           padding: 6px 10px;
-          border: 1px solid rgba(46, 230, 214, 0.28);
+          border: 1px solid #d4d4d4;
           border-radius: 8px;
           font-size: 13px;
-          background: rgba(3, 14, 26, 0.85);
-          color: #eaf6f6;
+          background: #ffffff;
+          color: #000000;
         }
         .mo-mp-bar {
           display: flex;
@@ -2803,7 +2445,7 @@ export default function PortalPage() {
           align-items: center;
           margin-bottom: 14px;
           padding-bottom: 14px;
-          border-bottom: 1px solid rgba(46, 230, 214, 0.16);
+          border-bottom: 1px solid #e5e5e5;
         }
         .mo-mp-btn {
           padding: 6px 12px;
@@ -2811,14 +2453,14 @@ export default function PortalPage() {
           font-size: 12px;
           font-weight: 600;
           cursor: pointer;
-          border: 1px solid rgba(46, 230, 214, 0.25);
-          background: rgba(3, 14, 26, 0.72);
-          color: #b7d7e6;
+          border: 1px solid #d4d4d4;
+          background: #ffffff;
+          color: #111111;
         }
         .mo-mp-btn.connected {
-          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
-          color: #03131c;
-          border-color: transparent;
+          background: #000000;
+          color: #ffffff;
+          border-color: #000000;
         }
         .mo-cal-header {
           display: flex;
@@ -2826,7 +2468,6 @@ export default function PortalPage() {
           align-items: center;
           margin: 14px 0 10px;
           font-size: 14px;
-          color: #ffffff;
         }
         .mo-cal-grid {
           display: grid;
@@ -2837,35 +2478,34 @@ export default function PortalPage() {
         .mo-cal-dow {
           text-align: center;
           font-size: 11px;
-          font-weight: 700;
-          color: #8fb3c4;
+          font-weight: 600;
+          color: #666666;
           padding-bottom: 4px;
         }
         .mo-cal-day {
           padding: 12px 0;
           border-radius: 10px;
-          border: 1px solid rgba(46, 230, 214, 0.18);
-          background: rgba(3, 14, 26, 0.65);
-          color: #eaf6f6;
+          border: 1px solid #e5e5e5;
+          background: #fafafa;
+          color: #111111;
           font-size: 13px;
           font-weight: 500;
           cursor: pointer;
           text-align: center;
         }
         .mo-cal-day:hover {
-          border-color: #2ee6d6;
+          border-color: #000000;
         }
         .mo-cal-day.active {
-          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
-          color: #03131c;
-          border-color: transparent;
-          font-weight: 700;
+          background: #000000;
+          color: #ffffff;
+          border-color: #000000;
+          font-weight: 600;
         }
         .mo-modal-backdrop {
           position: fixed;
           inset: 0;
-          background: rgba(2, 8, 16, 0.76);
-          backdrop-filter: blur(8px);
+          background: rgba(0, 0, 0, 0.6);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -2873,13 +2513,12 @@ export default function PortalPage() {
           z-index: 50;
         }
         .mo-modal {
-          background: rgba(9, 28, 46, 0.96);
-          border-radius: 20px;
+          background: #ffffff;
+          border-radius: 16px;
           padding: 28px;
-          max-width: 420px;
+          max-width: 400px;
           width: 100%;
-          border: 1px solid rgba(46, 230, 214, 0.32);
-          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+          border: 1px solid #e5e5e5;
         }
         .mo-modal-actions {
           display: flex;
@@ -2890,45 +2529,30 @@ export default function PortalPage() {
           padding: 10px 16px;
           border-radius: 10px;
           font-size: 13px;
-          font-weight: 700;
+          font-weight: 600;
           cursor: pointer;
-          border: 1px solid transparent;
-          transition: transform 0.15s ease, box-shadow 0.15s ease;
+          border: 1px solid #000000;
         }
         .mo-btn:disabled {
-          opacity: 0.45;
+          opacity: 0.5;
           cursor: default;
         }
         .mo-btn-primary {
-          background: linear-gradient(135deg, #2ee6d6 0%, #34f5a8 100%);
-          color: #03131c;
-          box-shadow: 0 0 18px rgba(46, 230, 214, 0.25);
+          background: #000000;
+          color: #ffffff;
         }
         .mo-btn-secondary {
-          background: rgba(14, 42, 68, 0.78);
-          color: #eaf6f6;
-          border-color: rgba(46, 230, 214, 0.28);
-        }
-        .mo-input {
-          padding: 10px 12px;
-          border: 1px solid rgba(46, 230, 214, 0.25);
-          border-radius: 10px;
-          font-size: 13px;
-          background: rgba(3, 14, 26, 0.85);
-          color: #eaf6f6;
-          outline: none;
-        }
-        .mo-input:focus {
-          border-color: #2ee6d6;
+          background: #ffffff;
+          color: #000000;
+          border-color: #d4d4d4;
         }
         .mo-error {
           max-width: 820px;
           margin: 16px auto 0;
-          background: rgba(255, 107, 107, 0.12);
-          border: 1px solid rgba(255, 107, 107, 0.45);
-          color: #ffd1d1;
+          background: #ffffff;
+          border: 1px solid #000000;
           padding: 10px 14px;
-          border-radius: 12px;
+          border-radius: 10px;
           font-size: 13px;
         }
       `}</style>
