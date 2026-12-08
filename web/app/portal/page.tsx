@@ -53,6 +53,7 @@ export default function PortalPage() {
       confirmed: boolean;
     }>
   >([]);
+  const [captureToast, setCaptureToast] = useState<string | null>(null);
   const itemFrameQualityRef = useRef<Record<string, number>>({});
   const confirmedUntilRef = useRef<number>(0);
   const lastScannedSigRef = useRef<Uint8Array | null>(null);
@@ -925,15 +926,15 @@ export default function PortalPage() {
         return;
       }
 
-      // Send a fast 640px copy to AI for rapid detection, while cropping from full-HD hiResCanvas
+      // Send a fast 448px copy to AI for rapid detection, while cropping from full-HD hiResCanvas
       const aiCanvas = document.createElement("canvas");
-      const scale = Math.min(1, 640 / hiResCanvas.width);
+      const scale = Math.min(1, 448 / hiResCanvas.width);
       aiCanvas.width = Math.round(hiResCanvas.width * scale);
       aiCanvas.height = Math.round(hiResCanvas.height * scale);
       const aiCtx = aiCanvas.getContext("2d");
       if (!aiCtx) return;
       aiCtx.drawImage(hiResCanvas, 0, 0, aiCanvas.width, aiCanvas.height);
-      const imageBase64 = aiCanvas.toDataURL("image/jpeg", 0.68);
+      const imageBase64 = aiCanvas.toDataURL("image/jpeg", 0.6);
       const canvas = hiResCanvas;
 
       const res = await fetch("/api/identify", {
@@ -1025,7 +1026,7 @@ export default function PortalPage() {
         addedCount += 1;
         confirmedBoxes.push({
           id: `${detected.name}-${Date.now()}`,
-          label: "Scanned",
+          label: `✓ ${detected.name}`,
           box: validBox,
           confirmed: true,
         });
@@ -1049,8 +1050,20 @@ export default function PortalPage() {
         setItems(nextItems);
       }
       if (confirmedBoxes.length > 0) {
-        confirmedUntilRef.current = Date.now() + 900;
+        confirmedUntilRef.current = Date.now() + 1400;
         setScanBoxes(confirmedBoxes);
+        if (addedCount > 0) {
+          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+            navigator.vibrate(40);
+          }
+          const latestName = confirmedBoxes[0].label.replace(/^✓\s*/, "");
+          setCaptureToast(
+            addedCount > 1
+              ? `✓ Captured ${addedCount} items — Move to next`
+              : `✓ Captured ${latestName} — Move to next`
+          );
+          window.setTimeout(() => setCaptureToast(null), 1500);
+        }
       }
       if (addedCount > 0 || upgradedCount > 0) {
         const parts: string[] = [];
@@ -1142,7 +1155,7 @@ export default function PortalPage() {
           },
         ];
       });
-    }, 1000);
+    }, 550);
 
     return () => {
       cancelled = true;
@@ -1548,7 +1561,7 @@ export default function PortalPage() {
                         ? "0 0 14px rgba(34,197,94,0.55)"
                         : "0 0 10px rgba(255,255,255,0.35)",
                       pointerEvents: "none",
-                      transition: "all 0.2s ease",
+                      transition: "all 0.12s cubic-bezier(0.22, 1, 0.36, 1)",
                     }}
                   >
                     <span
@@ -1570,6 +1583,28 @@ export default function PortalPage() {
                   </div>
                 );
               })}
+            {captureToast && (
+              <div
+                style={{
+                  position: "absolute",
+                  bottom: 54,
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                  background: "#16a34a",
+                  color: "#ffffff",
+                  padding: "8px 16px",
+                  borderRadius: 999,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
+                  whiteSpace: "nowrap",
+                  zIndex: 20,
+                  pointerEvents: "none",
+                }}
+              >
+                {captureToast}
+              </div>
+            )}
             <div className="mo-camera-overlay">
               <span className="mo-badge">
                 {cameraActive ? "AI SCANNING LIVE" : "CAMERA STANDBY"}
