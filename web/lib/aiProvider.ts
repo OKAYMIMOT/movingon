@@ -1,4 +1,4 @@
-export type AiProviderMode = "gemini" | "ollama" | "hybrid" | "groq";
+export type AiProviderMode = "gemini" | "ollama" | "hybrid" | "groq" | "openrouter";
 
 export interface GenerateJsonOptions {
   prompt: string;
@@ -9,12 +9,14 @@ export interface GenerateJsonOptions {
 
 export interface GenerateJsonResult {
   rawText: string;
-  providerUsed: "gemini" | "ollama" | "groq";
+  providerUsed: "gemini" | "ollama" | "groq" | "openrouter";
 }
 
 function getProviderMode(): AiProviderMode {
   const raw = (process.env.AI_PROVIDER || "gemini").trim().toLowerCase();
-  if (raw === "ollama" || raw === "hybrid" || raw === "groq") return raw;
+  if (raw === "ollama" || raw === "hybrid" || raw === "groq" || raw === "openrouter") {
+    return raw;
+  }
   return "gemini";
 }
 
@@ -192,17 +194,100 @@ async function callGroq(
   return { rawText, providerUsed: "groq" };
 }
 
+async function callOpenRouter(
+  opts: GenerateJsonOptions
+): Promise<GenerateJsonResult> {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) {
+    throw new Error("OPENROUTER_API_KEY is not configured");
+  }
+  const visionModels = [
+    process.env.OPENROUTER_VISION_MODEL,
+    "google/gemma-3-27b-it:free",
+    "qwen/qwen2.5-vl-72b-instruct:free",
+    "meta-llama/llama-3.2-11b-vision-instruct:free",
+    "nvidia/nemotron-nano-12b-v2-vl:free",
+  ].filter(Boolean) as string[];
+  const textModels = [
+    process.env.OPENROUTER_TEXT_MODEL,
+    "google/gemma-3-27b-it:free",
+    "meta-llama/llama-3.3-70b-instruct:free",
+  ].filter(Boolean) as string[];
+  const models = opts.imageBase64 ? visionModels : textModels;
+
+  const content: Array<Record<string, unknown>> = [
+    { type: "text", text: opts.prompt },
+  ];
+  if (opts.imageBase64) {
+    const cleanB64 = stripDataUrlPrefix(opts.imageBase64);
+    content.push({
+      type: "image_url",
+      image_url: {
+        url: `data:image/jpeg;base64,${cleanB64}`,
+      },
+    });
+  }
+
+  let lastErrText = "";
+  let lastStatus = 500;
+  for (const model of models) {
+    const response = await fetch(
+      "https://openrouter.ai/api/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          "HTTP-Referer": "https://movingon.app",
+          "X-Title": "MovingOn",
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content }],
+          temperature: opts.temperature ?? 0.2,
+          max_tokens: opts.maxOutputTokens ?? 900,
+        }),
+      }
+    );
+
+    if (response.ok) {
+      const data = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const rawText = data?.choices?.[0]?.message?.content ?? "[]";
+      return { rawText, providerUsed: "openrouter" };
+    }
+
+    lastStatus = response.status;
+    lastErrText = await response.text();
+    if (
+      response.status !== 429 &&
+      response.status !== 404 &&
+      response.status !== 503 &&
+      response.status !== 400
+    ) {
+      throw new Error(`OpenRouter API error (${response.status}): ${lastErrText}`);
+    }
+  }
+
+  throw new Error(`OpenRouter API error (${lastStatus}): ${lastErrText}`);
+}
+
 /**
- * Unified JSON generator with strict consistency across Groq, Gemini Cloud & Local Ollama.
- * - AI_PROVIDER=groq: uses Groq Cloud (Llama 4 Scout Vision / Llama 3.3 70B)
- * - AI_PROVIDER=gemini (default): uses Gemini Cloud (falls back to Groq if GROQ_API_KEY is set)
+ * Unified JSON generator with strict consistency across OpenRouter, Groq, Gemini Cloud & Local Ollama.
+ * - AI_PROVIDER=openrouter: uses OpenRouter free vision/text models
+ * - AI_PROVIDER=groq: uses Groq Cloud
+ * - AI_PROVIDER=gemini (default): uses Gemini Cloud (falls back to OpenRouter/Groq if configured)
  * - AI_PROVIDER=ollama: uses local Ollama only ($0 cloud, 100% offline/private)
- * - AI_PROVIDER=hybrid: tries local Ollama first, falls back to Groq/Gemini
+ * - AI_PROVIDER=hybrid: tries local Ollama first, falls back to cloud
  */
 export async function generateStructuredJson(
   opts: GenerateJsonOptions
 ): Promise<GenerateJsonResult> {
   const mode = getProviderMode();
+  if (mode === "openrouter") {
+    return callOpenRouter(opts);
+  }
   if (mode === "groq") {
     return callGroq(opts);
   }
@@ -213,12 +298,16 @@ export async function generateStructuredJson(
     try {
       return await callOllama(opts);
     } catch {
+      if (process.env.OPENROUTER_API_KEY) return callOpenRouter(opts);
       return process.env.GROQ_API_KEY ? callGroq(opts) : callGemini(opts);
     }
   }
   try {
     return await callGemini(opts);
   } catch (err) {
+    if (process.env.OPENROUTER_API_KEY) {
+      return callOpenRouter(opts);
+    }
     if (process.env.GROQ_API_KEY) {
       return callGroq(opts);
     }
