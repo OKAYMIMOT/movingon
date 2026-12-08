@@ -784,8 +784,8 @@ export default function PortalPage() {
   ): Promise<{ canvas: HTMLCanvasElement; sharpness: number } | null> {
     let bestCanvas: HTMLCanvasElement | null = null;
     let bestScore = -1;
-    for (let i = 0; i < 2; i++) {
-      if (i > 0) await new Promise((r) => setTimeout(r, 60));
+    for (let i = 0; i < 3; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 35));
       if (!video.srcObject || video.videoWidth === 0) break;
       const c = document.createElement("canvas");
       c.width = video.videoWidth;
@@ -1146,7 +1146,7 @@ export default function PortalPage() {
           },
         ];
       });
-    }, 1100);
+    }, 650);
 
     return () => {
       cancelled = true;
