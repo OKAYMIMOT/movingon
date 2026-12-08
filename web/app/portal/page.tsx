@@ -55,6 +55,8 @@ export default function PortalPage() {
   >([]);
   const itemFrameQualityRef = useRef<Record<string, number>>({});
   const confirmedUntilRef = useRef<number>(0);
+  const lastScannedSigRef = useRef<Uint8Array | null>(null);
+  const lastScanTimeRef = useRef<number>(0);
   const smoothTrackBoxRef = useRef<[number, number, number, number]>([
     180, 160, 820, 840,
   ]);
@@ -98,9 +100,31 @@ export default function PortalPage() {
     "2026-12-10": { start: 14, end: 17 },
     "2026-12-12": { start: 10, end: 13 },
   });
+  const [moveOutDate, setMoveOutDate] = useState<string>("2026-12-21");
+
+  function getDeadlinePricingInfo() {
+    if (!moveOutDate) {
+      return { multiplier: 1, label: "Fair Market", daysLeft: 14 };
+    }
+    const target = new Date(`${moveOutDate}T00:00:00`);
+    const now = new Date();
+    const daysLeft = Math.max(
+      0,
+      Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+    );
+    if (daysLeft <= 3) {
+      return { multiplier: 0.65, label: "Urgent Clearance (-35%)", daysLeft };
+    }
+    if (daysLeft <= 10) {
+      return { multiplier: 0.85, label: "Fast Sell (-15%)", daysLeft };
+    }
+    return { multiplier: 1, label: "Fair Market", daysLeft };
+  }
+
   function roundToNearest5(val?: number | null) {
     if (!val || val <= 0) return 0;
-    return Math.max(5, Math.round(val / 5) * 5);
+    const { multiplier } = getDeadlinePricingInfo();
+    return Math.max(5, Math.round((val * multiplier) / 5) * 5);
   }
   const [providers, setProviders] = useState<ServiceProvider[]>([]);
   const [bookedProviderIds, setBookedProviderIds] = useState<number[]>([]);
@@ -851,6 +875,37 @@ export default function PortalPage() {
     return () => window.clearInterval(timer);
   }, [step, cameraActive]);
 
+  function computeFrameSignature(canvas: HTMLCanvasElement): Uint8Array {
+    const sw = 32;
+    const sh = 24;
+    const tmp = document.createElement("canvas");
+    tmp.width = sw;
+    tmp.height = sh;
+    const tctx = tmp.getContext("2d");
+    const sig = new Uint8Array(sw * sh);
+    if (!tctx) return sig;
+    tctx.drawImage(canvas, 0, 0, sw, sh);
+    const { data } = tctx.getImageData(0, 0, sw, sh);
+    for (let i = 0; i < sw * sh; i++) {
+      sig[i] = Math.round(
+        data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114
+      );
+    }
+    return sig;
+  }
+
+  function hasSceneChanged(nextSig: Uint8Array): boolean {
+    const prevSig = lastScannedSigRef.current;
+    if (!prevSig || prevSig.length !== nextSig.length) return true;
+    // Allow a periodic refresh every 8s even if mostly still
+    if (Date.now() - lastScanTimeRef.current > 8000) return true;
+    let diffSum = 0;
+    for (let i = 0; i < nextSig.length; i++) {
+      diffSum += Math.abs(nextSig[i] - prevSig[i]);
+    }
+    return diffSum / nextSig.length >= 7.5;
+  }
+
   async function scanCurrentFrame() {
     const video = videoRef.current;
     if (!video?.srcObject || video.videoWidth === 0) return;
@@ -865,6 +920,14 @@ export default function PortalPage() {
         setScanStatus("Hold steady for a sharper photo...");
         return;
       }
+
+      // Scene-Change Gate: skip Gemini API call if camera hasn't moved to a new angle/item
+      const sig = computeFrameSignature(hiResCanvas);
+      if (!hasSceneChanged(sig)) {
+        return;
+      }
+      lastScannedSigRef.current = sig;
+      lastScanTimeRef.current = Date.now();
 
       // Send a fast 640px copy to AI for rapid detection, while cropping from full-HD hiResCanvas
       const aiCanvas = document.createElement("canvas");
@@ -1781,6 +1844,72 @@ export default function PortalPage() {
               </div>
             </div>
           )}
+          <div className="mo-panel" style={{ padding: "14px 16px" }}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                marginBottom: 10,
+              }}
+            >
+              <div>
+                <strong style={{ fontSize: 14 }}>Move-Out Deadline &amp; Net Cash Back</strong>
+                <div className="mo-muted" style={{ fontSize: 12 }}>
+                  Pricing Mode: <strong>{getDeadlinePricingInfo().label}</strong>
+                </div>
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <span className="mo-muted">Move-Out:</span>
+                <input
+                  type="date"
+                  className="mo-input"
+                  style={{ width: "auto", padding: "5px 8px", fontSize: 12 }}
+                  value={moveOutDate}
+                  onChange={(e) => setMoveOutDate(e.target.value)}
+                />
+              </label>
+            </div>
+            {(() => {
+              const sellTotal = items
+                .filter((i) => i.disposition === "sell")
+                .reduce((sum, i) => sum + roundToNearest5(i.estimated_value ?? 100), 0);
+              const junkCount = items.filter((i) => i.disposition === "remove").length;
+              const estJunkCost = junkCount > 0 ? 195 : 0;
+              const netCash = sellTotal - estJunkCost;
+              return (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(3, 1fr)",
+                    gap: 8,
+                    textAlign: "center",
+                    background: "#f7f7f5",
+                    padding: "10px 8px",
+                    borderRadius: 10,
+                  }}
+                >
+                  <div>
+                    <div className="mo-muted" style={{ fontSize: 11 }}>Est. Sell Total</div>
+                    <strong style={{ fontSize: 16 }}>{sellTotal}$</strong>
+                  </div>
+                  <div>
+                    <div className="mo-muted" style={{ fontSize: 11 }}>Est. Junk Quote</div>
+                    <strong style={{ fontSize: 16 }}>{estJunkCost}$</strong>
+                  </div>
+                  <div>
+                    <div className="mo-muted" style={{ fontSize: 11 }}>Net Cash Back</div>
+                    <strong style={{ fontSize: 16, color: netCash >= 0 ? "#15803d" : "#b91c1c" }}>
+                      {netCash >= 0 ? `+${netCash}$` : `${netCash}$`}
+                    </strong>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
           <div className="mo-panel">
             <div className="mo-panel-head">
               <div>
