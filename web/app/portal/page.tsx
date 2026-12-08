@@ -987,6 +987,8 @@ export default function PortalPage() {
         if (!detected?.name) continue;
         let areaRatio = 0.25;
         let validBox: [number, number, number, number] = smoothTrackBoxRef.current;
+        let edgePenalty = 1.0;
+        let centerBonus = 1.0;
         if (Array.isArray(detected.box_2d) && detected.box_2d.length === 4) {
           const [ymin, xmin, ymax, xmax] = detected.box_2d;
           const bw = xmax - xmin;
@@ -996,18 +998,27 @@ export default function PortalPage() {
           if (bw < 45 || bh < 45 || areaRatio < 0.004) {
             continue;
           }
+          // Penalize cut-off/edge-clipped shots so full, uncropped views always win
+          if (ymin < 25 || xmin < 25 || ymax > 975 || xmax > 975) {
+            edgePenalty = 0.55;
+          }
+          const cx = (xmin + xmax) / 2;
+          const cy = (ymin + ymax) / 2;
+          const distFromCenter = Math.hypot(cx - 500, cy - 500) / 707;
+          centerBonus = 1.15 - distFromCenter * 0.3;
           validBox = [ymin, xmin, ymax, xmax];
         }
 
-        const frameQuality = sharpness * Math.min(0.65, areaRatio);
-        const key = detected.name.toLowerCase();
+        const frameQuality =
+          sharpness * Math.min(0.65, areaRatio) * edgePenalty * centerBonus;
+        const key = detected.name.trim().toLowerCase();
         const existingIdx = nextItems.findIndex(
-          (p) => p.name.toLowerCase() === key
+          (p) => p.name.trim().toLowerCase() === key
         );
 
         if (existingIdx !== -1) {
           const prevQuality = itemFrameQualityRef.current[key] ?? 0;
-          if (frameQuality > prevQuality * 1.12) {
+          if (frameQuality > prevQuality * 1.03) {
             const betterPhoto = cropItemFromCanvas(canvas, detected.box_2d);
             nextItems[existingIdx] = {
               ...nextItems[existingIdx],
@@ -1017,7 +1028,7 @@ export default function PortalPage() {
             upgradedCount += 1;
             confirmedBoxes.push({
               id: `${detected.name}-up-${Date.now()}`,
-              label: "Scanned",
+              label: `✓ Better photo · ${detected.name}`,
               box: validBox,
               confirmed: true,
             });
@@ -1653,20 +1664,6 @@ export default function PortalPage() {
                     }}
                   />
                 ))}
-                {scanPhase === "identifying" && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: "6%",
-                      right: "6%",
-                      height: 1.5,
-                      background:
-                        "linear-gradient(90deg, transparent, rgba(255,255,255,0.9), transparent)",
-                      boxShadow: "0 0 10px rgba(255,255,255,0.55)",
-                      animation: "moScanSweep 1.3s ease-in-out infinite",
-                    }}
-                  />
-                )}
               </div>
             )}
 
@@ -1745,7 +1742,9 @@ export default function PortalPage() {
                 }}
               >
                 {!cameraActive
-                  ? "Ready — Tap Begin Scan"
+                  ? hasScannedOnce
+                    ? "Paused"
+                    : "Ready"
                   : !cameraReady
                     ? "Preparing camera..."
                     : captureToast
