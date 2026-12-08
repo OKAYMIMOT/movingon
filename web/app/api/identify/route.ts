@@ -29,7 +29,7 @@ STRICT FILTERING RULES:
   - If an item in the frame is one of the already-detected items AND is very clearly, cleanly framed right now, you MAY return it using the EXACT same "name" from the list so we can upgrade its photo.
   - Otherwise, prioritize newly spotted prominent items.
 
-Return ONLY a valid JSON array (no markdown fences) of up to 2 prominent items currently well-framed in view. Each object must have:
+Return ONLY a valid JSON array (no markdown fences) of up to 4 prominent items currently well-framed in view. Each object must have:
 - "name": string (concise, descriptive, e.g. "Mid-Century Walnut Credenza")
 - "category": string (e.g. "Furniture", "Electronics", "Lighting", "Decor", "Appliances", "Tools")
 - "condition": "new" | "like_new" | "good" | "fair" | "poor"

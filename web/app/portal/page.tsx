@@ -911,23 +911,19 @@ export default function PortalPage() {
     if (!video?.srcObject || video.videoWidth === 0) return;
     if (scanInFlightRef.current) return;
     scanInFlightRef.current = true;
-    setScanStatus("Capturing crisp frame...");
+    setScanStatus("Scanning frame...");
     try {
-      const captured = await captureSharpestHiResCanvas(video);
-      if (!captured) return;
-      const { canvas: hiResCanvas, sharpness } = captured;
-      if (sharpness < 2.0) {
-        setScanStatus("Hold steady for a sharper photo...");
+      const hiResCanvas = document.createElement("canvas");
+      hiResCanvas.width = video.videoWidth;
+      hiResCanvas.height = video.videoHeight;
+      const hiCtx = hiResCanvas.getContext("2d");
+      if (!hiCtx) return;
+      hiCtx.drawImage(video, 0, 0, hiResCanvas.width, hiResCanvas.height);
+      const sharpness = computeSharpnessScore(hiResCanvas);
+      if (sharpness < 2.2) {
+        setScanStatus("Blurry frame skipped...");
         return;
       }
-
-      // Scene-Change Gate: skip Gemini API call if camera hasn't moved to a new angle/item
-      const sig = computeFrameSignature(hiResCanvas);
-      if (!hasSceneChanged(sig)) {
-        return;
-      }
-      lastScannedSigRef.current = sig;
-      lastScanTimeRef.current = Date.now();
 
       // Send a fast 640px copy to AI for rapid detection, while cropping from full-HD hiResCanvas
       const aiCanvas = document.createElement("canvas");
@@ -1146,7 +1142,7 @@ export default function PortalPage() {
           },
         ];
       });
-    }, 650);
+    }, 1000);
 
     return () => {
       cancelled = true;
