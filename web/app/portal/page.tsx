@@ -1521,8 +1521,8 @@ export default function PortalPage() {
                 style={{
                   position: "absolute",
                   inset: 0,
-                  background: "rgba(10, 10, 12, 0.82)",
-                  backdropFilter: "blur(6px)",
+                  background: "rgba(18, 18, 18, 0.72)",
+                  backdropFilter: "blur(8px)",
                   display: "flex",
                   flexDirection: "column",
                   alignItems: "center",
@@ -1534,54 +1534,56 @@ export default function PortalPage() {
               >
                 <div
                   style={{
-                    width: 34,
-                    height: 34,
-                    border: "3px solid rgba(255,255,255,0.25)",
+                    width: 28,
+                    height: 28,
+                    border: "2px solid rgba(255,255,255,0.25)",
                     borderTopColor: "#ffffff",
                     borderRadius: "50%",
-                    animation: "moSpin 0.8s linear infinite",
+                    animation: "moSpin 0.9s linear infinite",
                   }}
                 />
-                <div style={{ fontSize: 14, fontWeight: 600 }}>
-                  Preparing camera &amp; AI scanner...
+                <div style={{ fontSize: 13, fontWeight: 500, letterSpacing: "0.01em" }}>
+                  Preparing camera...
                 </div>
               </div>
             )}
 
-            {/* Sleek Corner Reticle Brackets */}
+            {/* Minimal White Corner Reticle Brackets */}
             {cameraActive && cameraReady && (
               <div
                 style={{
                   position: "absolute",
-                  inset: "10% 8% 18% 8%",
+                  inset: "12% 10% 20% 10%",
                   pointerEvents: "none",
                   zIndex: 10,
                 }}
               >
                 {(
                   [
-                    { top: 0, left: 0, borderTop: "3px solid", borderLeft: "3px solid", borderTopLeftRadius: 12 },
-                    { top: 0, right: 0, borderTop: "3px solid", borderRight: "3px solid", borderTopRightRadius: 12 },
-                    { bottom: 0, left: 0, borderBottom: "3px solid", borderLeft: "3px solid", borderBottomLeftRadius: 12 },
-                    { bottom: 0, right: 0, borderBottom: "3px solid", borderRight: "3px solid", borderBottomRightRadius: 12 },
+                    { top: 0, left: 0, borderTop: "2px solid", borderLeft: "2px solid", borderTopLeftRadius: 14 },
+                    { top: 0, right: 0, borderTop: "2px solid", borderRight: "2px solid", borderTopRightRadius: 14 },
+                    { bottom: 0, left: 0, borderBottom: "2px solid", borderLeft: "2px solid", borderBottomLeftRadius: 14 },
+                    { bottom: 0, right: 0, borderBottom: "2px solid", borderRight: "2px solid", borderBottomRightRadius: 14 },
                   ] as const
                 ).map((corner, idx) => (
                   <div
                     key={idx}
                     style={{
                       position: "absolute",
-                      width: 26,
-                      height: 26,
+                      width: 24,
+                      height: 24,
                       ...corner,
                       borderColor:
                         scanPhase === "captured"
-                          ? "#22c55e"
+                          ? "#ffffff"
                           : scanPhase === "blurry"
-                            ? "#f59e0b"
-                            : scanPhase === "identifying"
-                              ? "#38bdf8"
-                              : "rgba(255,255,255,0.85)",
-                      transition: "border-color 0.2s ease",
+                            ? "rgba(255,255,255,0.45)"
+                            : "rgba(255,255,255,0.88)",
+                      boxShadow:
+                        scanPhase === "captured"
+                          ? "0 0 12px rgba(255,255,255,0.8)"
+                          : "none",
+                      transition: "all 0.25s ease",
                     }}
                   />
                 ))}
@@ -1589,20 +1591,20 @@ export default function PortalPage() {
                   <div
                     style={{
                       position: "absolute",
-                      left: "4%",
-                      right: "4%",
-                      height: 2,
+                      left: "6%",
+                      right: "6%",
+                      height: 1.5,
                       background:
-                        "linear-gradient(90deg, transparent, #38bdf8, #ffffff, #38bdf8, transparent)",
-                      boxShadow: "0 0 12px rgba(56,189,248,0.85)",
-                      animation: "moScanSweep 1.1s ease-in-out infinite",
+                        "linear-gradient(90deg, transparent, rgba(255,255,255,0.9), transparent)",
+                      boxShadow: "0 0 10px rgba(255,255,255,0.55)",
+                      animation: "moScanSweep 1.3s ease-in-out infinite",
                     }}
                   />
                 )}
               </div>
             )}
 
-            {/* Confirmed Green AI Item Bounding Boxes */}
+            {/* Confirmed Calm White AI Item Bounding Boxes */}
             {cameraActive &&
               scanBoxes.map((sb) => {
                 const [ymin, xmin, ymax, xmax] = sb.box;
@@ -1615,25 +1617,26 @@ export default function PortalPage() {
                       left: `${xmin / 10}%`,
                       width: `${Math.max(10, (xmax - xmin) / 10)}%`,
                       height: `${Math.max(10, (ymax - ymin) / 10)}%`,
-                      border: "3px solid #22c55e",
-                      borderRadius: 10,
-                      boxShadow: "0 0 16px rgba(34,197,94,0.6)",
+                      border: "2px solid rgba(255,255,255,0.95)",
+                      borderRadius: 12,
+                      boxShadow: "0 0 16px rgba(255,255,255,0.45)",
                       pointerEvents: "none",
                       zIndex: 15,
-                      transition: "all 0.12s cubic-bezier(0.22, 1, 0.36, 1)",
+                      transition: "all 0.16s cubic-bezier(0.22, 1, 0.36, 1)",
                     }}
                   >
                     <span
                       style={{
                         position: "absolute",
-                        top: -24,
+                        top: -26,
                         left: 0,
-                        background: "#16a34a",
-                        color: "#ffffff",
+                        background: "rgba(255,255,255,0.94)",
+                        color: "#111827",
                         fontSize: 11,
-                        fontWeight: 700,
-                        padding: "2px 8px",
-                        borderRadius: 6,
+                        fontWeight: 600,
+                        padding: "3px 9px",
+                        borderRadius: 999,
+                        boxShadow: "0 2px 8px rgba(0,0,0,0.18)",
                         whiteSpace: "nowrap",
                       }}
                     >
@@ -1643,64 +1646,62 @@ export default function PortalPage() {
                 );
               })}
 
-            {/* Top Interactive Status Pill */}
+            {/* Top Frosted White Status Pill */}
             <div
               style={{
                 position: "absolute",
-                top: 12,
+                top: 14,
                 left: "50%",
                 transform: "translateX(-50%)",
                 zIndex: 22,
                 pointerEvents: "none",
-                maxWidth: "92%",
+                maxWidth: "90%",
               }}
             >
               <div
                 style={{
-                  background:
-                    !cameraActive
-                      ? "rgba(0,0,0,0.72)"
-                      : scanPhase === "captured" || captureToast
-                        ? "#16a34a"
-                        : scanPhase === "blurry"
-                          ? "#d97706"
-                          : scanPhase === "identifying"
-                            ? "rgba(14, 116, 144, 0.9)"
-                            : "rgba(0,0,0,0.75)",
-                  color: "#ffffff",
-                  padding: "7px 14px",
+                  background: "rgba(255, 255, 255, 0.92)",
+                  backdropFilter: "blur(10px)",
+                  color:
+                    scanPhase === "captured" || captureToast
+                      ? "#15803d"
+                      : "#111827",
+                  padding: "7px 16px",
                   borderRadius: 999,
                   fontSize: 12,
-                  fontWeight: 700,
-                  boxShadow: "0 4px 14px rgba(0,0,0,0.35)",
+                  fontWeight: 600,
+                  letterSpacing: "0.01em",
+                  boxShadow: "0 4px 16px rgba(0,0,0,0.16)",
                   whiteSpace: "nowrap",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
-                  transition: "background 0.2s ease",
+                  transition: "color 0.2s ease",
                 }}
               >
                 {!cameraActive
-                  ? "Camera Standby — Tap Begin Scan"
+                  ? "Ready — Tap Begin Scan"
                   : !cameraReady
                     ? "Preparing camera..."
                     : captureToast
                       ? captureToast
                       : scanPhase === "blurry"
-                        ? "Hold steady..."
+                        ? "Hold steady"
                         : scanPhase === "identifying"
-                          ? "Identifying item..."
+                          ? "Identifying..."
                           : "Point at an item"}
               </div>
               {cameraError && (
                 <div
                   style={{
                     marginTop: 6,
-                    background: "rgba(220,38,38,0.9)",
-                    color: "#fff",
-                    padding: "4px 10px",
-                    borderRadius: 8,
+                    background: "rgba(255,255,255,0.94)",
+                    color: "#b91c1c",
+                    padding: "5px 12px",
+                    borderRadius: 999,
                     fontSize: 11,
+                    fontWeight: 600,
                     textAlign: "center",
+                    boxShadow: "0 2px 10px rgba(0,0,0,0.15)",
                   }}
                 >
                   {cameraError}
@@ -1708,31 +1709,32 @@ export default function PortalPage() {
               )}
             </div>
 
-            {/* Live Captured Thumbnail Strip inside bottom of viewfinder */}
+            {/* Calm Frosted White Captured Thumbnail Strip */}
             {cameraActive && items.length > 0 && (
               <div
                 style={{
                   position: "absolute",
-                  bottom: 10,
-                  left: 10,
-                  right: 10,
+                  bottom: 12,
+                  left: 12,
+                  right: 12,
                   display: "flex",
                   alignItems: "center",
                   gap: 6,
-                  padding: "6px 8px",
-                  background: "rgba(0,0,0,0.62)",
-                  backdropFilter: "blur(6px)",
-                  borderRadius: 12,
+                  padding: "6px 10px",
+                  background: "rgba(255, 255, 255, 0.88)",
+                  backdropFilter: "blur(10px)",
+                  borderRadius: 14,
+                  boxShadow: "0 4px 16px rgba(0,0,0,0.14)",
                   zIndex: 20,
                   overflowX: "auto",
                 }}
               >
                 <span
                   style={{
-                    color: "#ffffff",
+                    color: "#111827",
                     fontSize: 11,
                     fontWeight: 700,
-                    padding: "0 6px",
+                    padding: "0 4px",
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -1747,10 +1749,10 @@ export default function PortalPage() {
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: 5,
-                        background: "rgba(255,255,255,0.14)",
-                        borderRadius: 8,
-                        padding: "3px 6px 3px 3px",
+                        gap: 6,
+                        background: "rgba(17, 24, 39, 0.06)",
+                        borderRadius: 10,
+                        padding: "3px 8px 3px 3px",
                         flexShrink: 0,
                       }}
                     >
@@ -1759,19 +1761,19 @@ export default function PortalPage() {
                           src={it.image_url}
                           alt={it.name}
                           style={{
-                            width: 28,
-                            height: 28,
+                            width: 26,
+                            height: 26,
                             objectFit: "cover",
-                            borderRadius: 6,
+                            borderRadius: 7,
                           }}
                         />
                       )}
                       <span
                         style={{
-                          color: "#ffffff",
+                          color: "#111827",
                           fontSize: 11,
-                          fontWeight: 600,
-                          maxWidth: 90,
+                          fontWeight: 500,
+                          maxWidth: 88,
                           overflow: "hidden",
                           textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
