@@ -753,6 +753,18 @@ export default function PortalPage() {
     setBuyerInput("");
     setChatLoading(true);
     try {
+      const resolvedDateTimes: Record<string, string> = {};
+      for (const d of selectedDates) {
+        const hr = dateHourRanges[d];
+        if (hr) {
+          resolvedDateTimes[d] = `${formatHourLabel(hr.start)}–${formatHourLabel(hr.end)}`;
+        } else if (dateTimes[d]) {
+          resolvedDateTimes[d] = dateTimes[d];
+        } else {
+          resolvedDateTimes[d] = "10am–5pm";
+        }
+      }
+
       const res = await fetch("/api/marketplace-reply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -761,7 +773,7 @@ export default function PortalPage() {
           condition: activeItem.condition,
           price: roundToNearest5(activeItem.estimated_value ?? 100),
           selectedDates,
-          dateTimes,
+          dateTimes: resolvedDateTimes,
           propertyAddress: property?.address || "",
           buyerMessage: message,
           history: chatMessages,
