@@ -878,6 +878,17 @@ export default function PortalPage() {
     >
   >({});
 
+  // On hard browser refresh while signed out, return to the main Get Started landing page
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const navEntries = window.performance?.getEntriesByType?.("navigation") as
+      | PerformanceNavigationTiming[]
+      | undefined;
+    if (navEntries?.[0]?.type === "reload" && !token) {
+      window.location.replace("/");
+    }
+  }, [token]);
+
   // Clear stale auth/form errors and reset scroll to top whenever navigating between steps
   useEffect(() => {
     setError(null);
@@ -1867,13 +1878,6 @@ export default function PortalPage() {
             )}
             <button className="mo-btn mo-btn-primary" type="submit">
               {isRegister ? "Create account" : "Sign in"}
-            </button>
-            <button
-              className="mo-btn mo-btn-secondary"
-              type="button"
-              onClick={handleEnterDemo}
-            >
-              Preview in Demo Mode
             </button>
           </form>
 
