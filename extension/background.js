@@ -12,6 +12,8 @@ let jobQueue = [];
 let activeTabId = null;
 let activeJob = null;
 let jobWatchdog = null;
+let unlistTabId = null;
+let unlistTitles = [];
 
 function startNextJob() {
   if (jobWatchdog) {
@@ -65,6 +67,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "START_UNLIST_BATCH" && Array.isArray(msg.titles)) {
+    unlistTitles = msg.titles;
+    chrome.tabs.create(
+      { url: "https://www.facebook.com/marketplace/you/selling", active: true },
+      (tab) => {
+        if (tab?.id) unlistTabId = tab.id;
+      }
+    );
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg?.type === "GET_UNLIST_JOB") {
+    const tabId = sender?.tab?.id;
+    const titles = tabId && tabId === unlistTabId ? unlistTitles : [];
+    sendResponse({ titles });
+    return true;
+  }
+
   if (msg?.type === "JOB_PUBLISHED") {
     const tabId = sender?.tab?.id;
     if (tabId && tabId === activeTabId) {
@@ -78,6 +99,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status !== "complete") return;
+  if (tabId === unlistTabId && unlistTitles.length > 0) {
+    chrome.scripting
+      .executeScript({ target: { tabId }, files: ["unlist.js"] })
+      .catch((err) => console.warn("MovingOn Unlist inject error:", err));
+    return;
+  }
   if (tabId !== activeTabId || !activeJob) return;
 
   chrome.scripting

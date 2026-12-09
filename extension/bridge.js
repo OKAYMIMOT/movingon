@@ -11,6 +11,25 @@ window.addEventListener("message", (event) => {
     return;
   }
 
+  if (event.data.type === "MOVINGON_UNLIST_LISTINGS" && Array.isArray(event.data.titles)) {
+    chrome.runtime.sendMessage(
+      {
+        type: "START_UNLIST_BATCH",
+        titles: event.data.titles,
+      },
+      (response) => {
+        window.postMessage(
+          {
+            type: "MOVINGON_UNLIST_LISTINGS_ACK",
+            ok: Boolean(response?.ok),
+          },
+          "*"
+        );
+      }
+    );
+    return;
+  }
+
   if (event.data.type === "MOVINGON_POST_LISTINGS" && Array.isArray(event.data.listings)) {
     chrome.runtime.sendMessage(
       {

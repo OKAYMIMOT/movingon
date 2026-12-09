@@ -2813,7 +2813,7 @@ export default function PortalPage() {
         const previewDesc = previewItem
           ? previewPolished?.description ??
             previewPosted?.description ??
-            `${previewItem.name} in ${previewItem.condition} condition.\n• Clean and ready for pickup\n• Price is firm (${previewPrice}$). Local pickup.`
+            `${previewItem.name} in ${previewItem.condition} condition, part of an estate sale. ${previewPrice}$ firm, door pickup.`
           : "";
 
         return (
@@ -2906,6 +2906,13 @@ export default function PortalPage() {
                     className="mo-btn mo-btn-secondary"
                     style={{ color: "#b91c1c" }}
                     onClick={() => {
+                      const titlesToUnlist = listings.map((l) => l.title).filter(Boolean);
+                      if (typeof window !== "undefined" && titlesToUnlist.length > 0) {
+                        window.postMessage(
+                          { type: "MOVINGON_UNLIST_LISTINGS", titles: titlesToUnlist },
+                          "*"
+                        );
+                      }
                       setOrdersPlaced(false);
                       setListings([]);
                     }}

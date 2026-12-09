@@ -38,12 +38,11 @@ Write a clean, scroll-stopping, honest resale listing for this item:
 - Verified Brand: ${verifiedBrand ? `"${verifiedBrand}" (confirmed — include naturally in the listing)` : "None confirmed (keep completely general, NEVER guess a brand)"}
 
 Rules:
-1. "title": 4 to 9 words, natural search keywords buyers actually type (material, style, color if visible in photo, item type). ${verifiedBrand ? `Include the verified brand "${verifiedBrand}" naturally.` : "NEVER guess or invent a brand name — keep it accurately generic."} No ALL CAPS, no spammy emojis.
-2. "description": 3 to 4 short, calm, nonchalant lines:
-   - 1 relaxed, matter-of-fact opening sentence stating what it is, its honest condition, and casually mentioning it is part of an estate sale (no hype, no exclamation marks, no salesy fluff).
-   - 2 short bullet points ("• ...") covering practical details visible in the photo (material, color/finish, everyday use).
-   - Final line: "Part of an estate sale. Price is firm (${roundedPrice}$). Local pickup."
-3. Keep the tone genuinely calm, nonchalant, and informative — like a normal person casually clearing out a home. Never sound like an ad or a bot.
+1. "title": 3 to 7 words, natural search keywords buyers actually type (material, color if visible, item type). ${verifiedBrand ? `Include the verified brand "${verifiedBrand}" naturally.` : "NEVER guess or invent a brand name — keep it accurately generic."} No ALL CAPS, no emojis.
+2. "description": Write 2 to 3 short, casual, plain-text sentences like a real person quickly typing on their phone while clearing out an estate.
+   - NO bullet points, NO lists, NO headers, NO emojis, NO exclamation marks, and NO AI-sounding templates.
+   - Mention what it is, its honest condition/material, casually note it's part of an estate sale, and end with "${roundedPrice}$ firm, door pickup."
+3. Keep it genuinely nonchalant, informative, and human — never structured or polished like an AI ad.
 
 Return ONLY valid JSON (no markdown fences):
 {
