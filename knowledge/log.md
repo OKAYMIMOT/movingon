@@ -6,6 +6,17 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-08 - Late Session Wrap-up (Chrome Auto-Poster Extension, Live Phone↔Desktop Sync & Final Polish)
+* **Accomplished**:
+  - **MovingOn Auto-Poster Chrome Extension (`extension/` + synced to `C:\Users\miles\Downloads\MovingOn-Auto-Poster`)**: Built Manifest V3 extension with minimalist obsidian/alabaster `M` monogram icons (`icon16/48/128.png`), `document_start` DOM handshake, single-tab sequential 3-step Facebook Marketplace auto-publisher (photo upload, Title/Price/Category/Condition/Description, **Door pickup**, **Publish**, auto-return to MovingOn tab), scrollbar/transition CSS lock to stop Facebook preview shaking, and automated **Unlist All Posts** (`extension/unlist.js`).
+  - **Live Cross-Device Phone ↔ Desktop Sync (`app/models.py`, `migrations/versions/0012_inventory_image_url_text.py`, `app/routers/inventory.py`, `web/lib/api.ts`, `web/app/portal/page.tsx`)**: Widened `inventory_items.image_url` to `Text`, saved `image_url` on `create_inventory_item`, added `DELETE /properties/{id}/items/{item_id}` + `ORDER BY id ASC`, added 720px JPEG compression (`compressForDbSync`) and a 2.5s live Postgres sync poller so adds, deletes, studio photos, prices, and Sell/Keep/Junk toggles mirror simultaneously across phone and desktop without reordering items.
+  - **5-Minute Free-Plan Auto-Purge & UX Polish (`app/routers/listings.py`, `web/app/api/marketplace-listing/route.ts`, `web/app/portal/page.tsx`)**: Added built-in 300s FastAPI daemon timer (`_purge_item_photo_after_publish`) so published photos purge on Render's Free Plan without Celery/Redis; removed bullet points from listing descriptions for natural human estate-sale copy; added numbered desktop step navigation (`1 Scan`, `2 Choose`, `3 Orders & Pickups`), `View Listing` button on Step 3, `Clear All` and live camera `Retake` on Step 2, browser Back step history, and restored `Keep` default + automatic Step 2 Cloud Studio editing.
+  - **Local Cleanup**: Stopped all 7 local background tasks (Cloudflare Quick Tunnel, local Next.js server, and probe scripts) — app runs 100% in the cloud.
+* **Current State**: `main` (`5f4dc72`) is live in production on **Vercel** (`https://movingon-nine.vercel.app`) and **Render** (`https://movingon-api.onrender.com`), with the Chrome Extension ready in `extension/` and `C:\Users\miles\Downloads\MovingOn-Auto-Poster`.
+* **Next Steps**:
+  1. Add lightweight rate-limiting on `/api/identify`, `/api/enhance-photo`, and `/api/price-check` before wide public launch.
+  2. Enable 2FA on Vercel, Render, and GitHub accounts and rotate any keys previously pasted in chat.
+
 ## 2026-12-08 - Session Wrap-up (Production Launch on Vercel + Render, Cloud Studio AI & Live Market Pricing)
 * **Accomplished**:
   - **Production Deployment (`https://movingon-nine.vercel.app` + `https://movingon-api.onrender.com`)**: Upgraded `next` to `^15.5.29` (`CVE-2025-66478`), deployed frontend (`web/`) to Vercel with `GEMINI_API_KEY`, `AI_PROVIDER=gemini`, and `NEXT_PUBLIC_API_URL`; configured `render.yaml` for Render's 100% Free Plan (FastAPI + PostgreSQL), fixed `Dockerfile` (`$PORT` + `alembic upgrade head`), normalized `postgres://` URLs in `app/db.py` & `migrations/env.py`, added `httpx` to production deps, and enabled `CORSMiddleware` in `app/main.py`.
