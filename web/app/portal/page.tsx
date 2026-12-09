@@ -3617,7 +3617,7 @@ export default function PortalPage() {
                           })),
                         }),
                       });
-                      setNotice("Harbor Light Project pickup requested!");
+                      alert("Harbor Light Project pickup requested!");
                     }}
                   >
                     Schedule Harbor Light Pickup
