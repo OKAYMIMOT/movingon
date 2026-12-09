@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cleanJsonText, generateStructuredJson } from "../../../lib/aiProvider";
+import { checkRateLimit } from "../../../lib/rateLimit";
 
 export async function POST(req: NextRequest) {
+  const limited = checkRateLimit(req, { route: "identify", limit: 60 });
+  if (limited) return limited;
+
   try {
     const { imageBase64, existingNames = [] } = (await req.json()) as {
       imageBase64?: string;

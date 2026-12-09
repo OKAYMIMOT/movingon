@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit } from "../../../lib/rateLimit";
 
 export async function POST(req: NextRequest) {
+  const limited = checkRateLimit(req, { route: "enhance-photo", limit: 40 });
+  if (limited) return limited;
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
