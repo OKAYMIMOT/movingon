@@ -130,6 +130,7 @@ def list_inventory_items(
         stmt = stmt.where(InventoryItem.room_id == room_id)
     if requires_human_review is not None:
         stmt = stmt.where(InventoryItem.requires_human_review == requires_human_review)
+    stmt = stmt.order_by(InventoryItem.id.asc())
     return list(db.scalars(stmt).all())
 
 

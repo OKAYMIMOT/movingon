@@ -112,15 +112,17 @@ export default function PortalPage() {
 
         setItems((prev) => {
           const prevById = new Map(prev.map((it) => [it.id, it]));
-          // Never wipe an existing local photo with a null remote image_url; default "pending" to "keep"
-          const hydratedRemote = filteredRemote.map((r) => ({
-            ...r,
-            disposition:
-              r.disposition === "sell" || r.disposition === "keep" || r.disposition === "remove"
-                ? r.disposition
-                : "keep",
-            image_url: r.image_url || prevById.get(r.id)?.image_url,
-          }));
+          // Never wipe an existing local photo with a null remote image_url; keep stable ID order so toggling Sell/Keep/Junk never moves items
+          const hydratedRemote = [...filteredRemote]
+            .sort((a, b) => a.id - b.id)
+            .map((r) => ({
+              ...r,
+              disposition:
+                r.disposition === "sell" || r.disposition === "keep" || r.disposition === "remove"
+                  ? r.disposition
+                  : "keep",
+              image_url: r.image_url || prevById.get(r.id)?.image_url,
+            }));
           const localPending = prev.filter(
             (it) => !remoteById.has(it.id) && it.id > 1000000000
           );
