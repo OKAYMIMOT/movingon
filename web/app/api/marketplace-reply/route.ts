@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cleanJsonText, generateStructuredJson } from "../../../lib/aiProvider";
+import { sendPickupConfirmedNotifications } from "../../../lib/notifications";
 
 export async function POST(req: NextRequest) {
   try {
@@ -99,12 +100,23 @@ Return ONLY valid JSON (no markdown fences):
       confirmedDate?: string | null;
     };
 
+    const pickupConfirmed = Boolean(parsed.pickupConfirmed);
+    let notifications = { emailSent: false, smsSent: false };
+    if (pickupConfirmed) {
+      notifications = await sendPickupConfirmedNotifications({
+        itemName: itemName || "item",
+        buyerMessage,
+        agreedPrice: typeof price === "number" ? price : null,
+      });
+    }
+
     return NextResponse.json({
       reply:
         parsed.reply ||
         `Hey, yeah the ${itemName} (${condition || "good"} condition) is still available. Pickup works on ${datesText}.`,
-      pickupConfirmed: Boolean(parsed.pickupConfirmed),
+      pickupConfirmed,
       confirmedDate: parsed.confirmedDate || null,
+      notifications,
       provider: providerUsed,
     });
   } catch (err) {

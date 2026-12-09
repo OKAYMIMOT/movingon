@@ -118,7 +118,10 @@ export default function PortalPage() {
             .map((r) => ({
               ...r,
               disposition:
-                r.disposition === "sell" || r.disposition === "keep" || r.disposition === "remove"
+                r.disposition === "sell" ||
+                r.disposition === "keep" ||
+                r.disposition === "remove" ||
+                r.disposition === "donate"
                   ? r.disposition
                   : "keep",
               image_url: r.image_url || prevById.get(r.id)?.image_url,
@@ -2069,7 +2072,7 @@ export default function PortalPage() {
     setStep("camera");
   }
 
-  async function handleDispositionChange(itemId: number, disposition: "sell" | "keep" | "remove") {
+  async function handleDispositionChange(itemId: number, disposition: "sell" | "keep" | "remove" | "donate") {
     setItems((prev) =>
       prev.map((it) => (it.id === itemId ? { ...it, disposition } : it))
     );
@@ -3066,14 +3069,20 @@ export default function PortalPage() {
                     </div>
                   </div>
                   <div className="mo-seg">
-                    {(["sell", "keep", "remove"] as const).map((choice) => (
+                    {(["sell", "keep", "remove", "donate"] as const).map((choice) => (
                       <button
                         key={choice}
                         type="button"
                         className={`mo-seg-btn ${item.disposition === choice ? "active" : ""}`}
                         onClick={() => handleDispositionChange(item.id, choice)}
                       >
-                        {choice === "sell" ? "Sell" : choice === "keep" ? "Keep" : "Junk Pickup"}
+                        {choice === "sell"
+                          ? "Sell"
+                          : choice === "keep"
+                            ? "Keep"
+                            : choice === "remove"
+                              ? "Junk"
+                              : "Donate"}
                       </button>
                     ))}
                   </div>
