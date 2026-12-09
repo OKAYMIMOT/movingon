@@ -12,10 +12,10 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
   - **Page 2 `Donate` Disposition (`web/app/portal/page.tsx`)**: Added `"donate"` (`Donate`) alongside `Sell`, `Keep`, and `Junk` in the Step 2 disposition selector and Postgres sync poller.
   - **Email & SMS Pickup Notifications (`web/lib/notifications.ts`, `web/app/api/marketplace-reply/route.ts`, `web/app/portal/page.tsx`)**: Wired Resend Email + Twilio SMS alerts when `pickupConfirmed: true`, routed to the seller's account email/phone; added required phone number field to the Create Account form; configured `RESEND_API_KEY` and `TWILIO_*` env vars in Vercel and redeployed.
   - **README Sync (`README.md`)**: Updated `README.md` to reflect live Vercel + Render production deployment.
-* **Current State**: `main` (`9453efe`) is live on **Vercel** (`https://movingon-nine.vercel.app`) and **Render** (`https://movingon-api.onrender.com`).
+  - **Harbor Light Project Integration (`app/models.py`, `migrations/versions/0013_harbor_light_donations.py`, `app/routers/harbor_light.py`, `web/app/api/harbor-light/route.ts`, `web/app/portal/page.tsx`, `web/app/partners/page.tsx`)**: Added Step 3 *4. Donate to Harbor Light Project* card (pickup scheduling + Tax-Deductible Receipt PDF + Zero-Waste Estate Mode `Off/7d/14d`), `/partners` Donation Intake Queue, and permanent Render PostgreSQL persistence.
+* **Current State**: `main` (`4229c2a`) is deploying to **Vercel** (`https://movingon-nine.vercel.app`) and **Render** (`https://movingon-api.onrender.com`).
 * **Next Steps**:
-  1. Build out the **Harbor Light Project** donation section on Step 3 (one-click pickup scheduling + tax-deductible receipt PDF).
-  2. Enable 2FA on Vercel, Render, and GitHub accounts and upgrade Twilio when ready for public SMS.
+  1. Enable 2FA on Vercel, Render, and GitHub accounts (and optionally set `HARBOR_LIGHT_EMAIL` in Vercel).
 
 ## 2026-12-08 - Late Session Wrap-up (Chrome Auto-Poster Extension, Live Phone↔Desktop Sync & Final Polish)
 * **Accomplished**:
