@@ -116,7 +116,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "JOB_PUBLISHED") {
     const tabId = sender?.tab?.id;
     if (tabId && tabId === activeTabId && msg.jobId === activeJob?.jobId) {
-      setTimeout(() => startNextJob(), 1800);
+      setTimeout(() => startNextJob(), 600);
     }
     sendResponse({ ok: true });
     return true;

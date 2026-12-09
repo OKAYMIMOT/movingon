@@ -2331,16 +2331,17 @@ export default function PortalPage() {
   return (
     <div className="mo-app">
       <header className="mo-header">
-        <div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span className="mo-brand">MOVINGON</span>
-          <span className="mo-prop">{property?.address}</span>
+          {property?.address && <span className="mo-prop">{property.address}</span>}
         </div>
-        <div className="mo-steps">
+        <nav className="mo-steps" aria-label="Workflow steps">
           <button
             className={`mo-step ${step === "camera" ? "active" : ""}`}
             onClick={() => goToStep("camera")}
           >
-            1. Scan
+            <span className="mo-step-num">1</span>
+            <span>Scan</span>
           </button>
           <button
             className={`mo-step ${step === "review" ? "active" : ""}`}
@@ -2350,7 +2351,8 @@ export default function PortalPage() {
               goToStep("review");
             }}
           >
-            2. Choose ({items.length})
+            <span className="mo-step-num">2</span>
+            <span>Choose ({items.length})</span>
           </button>
           <button
             className={`mo-step ${step === "schedule" ? "active" : ""}`}
@@ -2360,10 +2362,48 @@ export default function PortalPage() {
               goToStep("schedule");
             }}
           >
-            3. Orders &amp; Pickups
+            <span className="mo-step-num">3</span>
+            <span>Orders &amp; Pickups</span>
           </button>
-        </div>
+        </nav>
       </header>
+
+      {/* Sleek desktop quick step navigation bar */}
+      <div className="mo-desktop-nav">
+        <button
+          type="button"
+          className="mo-btn mo-btn-secondary"
+          disabled={step === "camera"}
+          style={{ padding: "7px 14px", fontSize: 12 }}
+          onClick={() => {
+            stopCamera();
+            setRetakeItemId(null);
+            goToStep(step === "schedule" ? "review" : "camera");
+          }}
+        >
+          ← {step === "schedule" ? "Back to Choose" : "Back to Scan"}
+        </button>
+        <span className="mo-muted" style={{ fontSize: 12, fontWeight: 500 }}>
+          {step === "camera"
+            ? "Step 1 of 3 · Scan Rooms"
+            : step === "review"
+              ? `Step 2 of 3 · Review & Organize (${items.length} items)`
+              : "Step 3 of 3 · List & Schedule Pickups"}
+        </span>
+        <button
+          type="button"
+          className="mo-btn mo-btn-primary"
+          disabled={step === "schedule"}
+          style={{ padding: "7px 14px", fontSize: 12 }}
+          onClick={() => {
+            stopCamera();
+            setRetakeItemId(null);
+            goToStep(step === "camera" ? "review" : "schedule");
+          }}
+        >
+          {step === "camera" ? "Next: Choose →" : "Next: Orders →"}
+        </button>
+      </div>
 
       {error && <div className="mo-error">{error}</div>}
 
@@ -3539,6 +3579,9 @@ export default function PortalPage() {
           border-radius: 999px;
         }
         .mo-step {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
           background: transparent;
           border: none;
           color: #666666;
@@ -3550,10 +3593,44 @@ export default function PortalPage() {
           transition: all 0.16s ease;
           -webkit-appearance: none;
         }
+        .mo-step:hover:not(.active) {
+          color: #111111;
+          background: rgba(0, 0, 0, 0.04);
+        }
+        .mo-step-num {
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 11px;
+          font-weight: 700;
+          background: rgba(0, 0, 0, 0.08);
+          color: #3f3f46;
+        }
         .mo-step.active {
           background: #111111;
           color: #ffffff;
           box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+        }
+        .mo-step.active .mo-step-num {
+          background: rgba(255, 255, 255, 0.22);
+          color: #ffffff;
+        }
+        .mo-desktop-nav {
+          max-width: 820px;
+          margin: 14px auto -4px;
+          padding: 0 14px;
+          display: none;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+        }
+        @media (min-width: 720px) {
+          .mo-desktop-nav {
+            display: flex;
+          }
         }
         .mo-main {
           max-width: 820px;

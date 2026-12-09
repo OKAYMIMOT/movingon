@@ -123,7 +123,7 @@
         btn.click();
         return true;
       }
-      await sleep(350);
+      await sleep(150);
     }
     return false;
   }
@@ -139,7 +139,7 @@
     });
     if (!trigger) return false;
     trigger.click();
-    await sleep(700);
+    await sleep(300);
 
     const options = Array.from(
       document.querySelectorAll('div[role="option"], div[role="menuitem"], div[role="button"] span, span')
@@ -153,7 +153,7 @@
       });
       if (match) {
         match.click();
-        await sleep(500);
+        await sleep(200);
         return true;
       }
     }
@@ -181,19 +181,18 @@
     }
   }
 
-  // STEP 1: Fill photo, title, price, category, condition, description
-  showPill(`${progressPrefix}Step 1/3: Filling "${job.title}"...`);
-  await sleep(1000);
+  // STEP 1: Fast-fill photo, title, price, category, condition, description
+  showPill(`${progressPrefix}Publishing "${job.title}"...`);
+  await sleep(300);
 
   let filledTitle = false;
   let filledPrice = false;
   let filledDesc = false;
   let attachedPhoto = false;
 
-  for (let attempt = 0; attempt < 18; attempt++) {
+  for (let attempt = 0; attempt < 25; attempt++) {
     if (!attachedPhoto && job.imageUrl) {
       attachedPhoto = await attachStudioPhoto(job.imageUrl);
-      if (attachedPhoto) await sleep(600);
     }
     if (!filledTitle) {
       const titleEl = findInputByLabels([
@@ -202,31 +201,22 @@
         "listing name",
         "posting title",
       ]);
-      if (titleEl) {
-        filledTitle = setNativeValue(titleEl, job.title || "");
-        await sleep(200);
-      }
+      if (titleEl) filledTitle = setNativeValue(titleEl, job.title || "");
     }
     if (!filledPrice) {
       const priceEl = findInputByLabels(["price", "amount"]);
-      if (priceEl) {
-        filledPrice = setNativeValue(priceEl, String(job.price ?? 0));
-        await sleep(200);
-      }
+      if (priceEl) filledPrice = setNativeValue(priceEl, String(job.price ?? 0));
     }
     if (!filledDesc) {
       const descEl =
         findInputByLabels(["description", "details", "posting body", "describe"]) ||
         document.querySelector("textarea");
-      if (descEl) {
-        filledDesc = setNativeValue(descEl, job.description || "");
-        await sleep(200);
-      }
+      if (descEl) filledDesc = setNativeValue(descEl, job.description || "");
     }
     if (filledTitle && filledPrice && filledDesc && (attachedPhoto || !job.imageUrl)) {
       break;
     }
-    await sleep(450);
+    await sleep(180);
   }
 
   const isFacebook = window.location.hostname.includes("facebook.com");
@@ -255,12 +245,11 @@
     poor: ["used - fair", "fair"],
   };
   await selectDropdownOption(["condition"], condMap[job.condition] || ["used - good", "good"]);
-  await sleep(1000);
+  await sleep(250);
 
-  // STEP 1 -> STEP 2: Wait for enabled Next button and click it once
-  showPill(`${progressPrefix}Step 2/3: Selecting Door pickup...`);
-  await waitForAndClick(["next"], 12000);
-  await sleep(1800);
+  // STEP 1 -> STEP 2: Click Next immediately once enabled
+  await waitForAndClick(["next"], 10000);
+  await sleep(700);
 
   // STEP 2: Check "Door pickup" if present
   const pickupCandidates = Array.from(
@@ -277,30 +266,28 @@
       doorPickupEl.getAttribute("aria-checked") === "true";
     if (!isChecked) {
       doorPickupEl.click();
-      await sleep(700);
+      await sleep(200);
     }
   }
 
-  // STEP 2 -> STEP 3: Click Next (unless Publish is already visible)
-  showPill(`${progressPrefix}Step 3/3: Publishing "${job.title}"...`);
+  // STEP 2 -> STEP 3: Click Publish immediately (or Next -> Publish)
   const alreadyPublish = findEnabledButtonByText(["publish"]);
   if (alreadyPublish) {
     alreadyPublish.click();
   } else {
-    const clickedNext2 = await waitForAndClick(["next"], 8000);
+    const clickedNext2 = await waitForAndClick(["next"], 6000);
     if (clickedNext2) {
-      await sleep(1800);
+      await sleep(650);
     }
-    // STEP 3: Wait for enabled Publish button and click it
-    await waitForAndClick(["publish"], 12000);
+    await waitForAndClick(["publish"], 10000);
   }
 
-  // Wait for Facebook to finish publishing before telling background.js to load the next item
-  await sleep(3500);
+  // Brief settle for publish request, then immediately advance to next item
+  await sleep(1600);
   showPill(
     job.batchIndex < job.batchTotal
-      ? `${progressPrefix}✓ Published! Loading next item...`
-      : `${progressPrefix}✓ All ${job.batchTotal} listings published! Returning to MovingOn...`,
+      ? `${progressPrefix}✓ Published! Next...`
+      : `${progressPrefix}✓ All ${job.batchTotal} published!`,
     true
   );
   chrome.runtime.sendMessage({ type: "JOB_PUBLISHED", jobId: job.jobId });
