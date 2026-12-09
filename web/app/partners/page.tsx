@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   PartnerReferral,
   PartnerSummary,
@@ -19,6 +19,28 @@ export default function PartnersPage() {
   const [propertyAddress, setPropertyAddress] = useState("");
   const [referral, setReferral] = useState<PartnerReferral | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [harborRequests, setHarborRequests] = useState<
+    Array<{
+      id: string;
+      propertyAddress: string;
+      sellerName: string;
+      totalEstimatedValue: number;
+      status: "pending" | "confirmed" | "completed";
+      items: Array<{ id: number; name: string; category: string; estimatedValue: number }>;
+    }>
+  >([]);
+
+  async function loadHarborQueue() {
+    const res = await fetch("/api/harbor-light").catch(() => null);
+    if (res?.ok) {
+      const data = await res.json();
+      setHarborRequests(Array.isArray(data.requests) ? data.requests : []);
+    }
+  }
+
+  useEffect(() => {
+    void loadHarborQueue();
+  }, []);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -141,6 +163,71 @@ export default function PartnersPage() {
           )}
         </section>
       )}
+
+      <section className="card" style={{ marginTop: 20 }}>
+        <h2>Harbor Light Project — Donation Intake Queue</h2>
+        {harborRequests.length === 0 ? (
+          <p className="muted">No pending donation pickup requests yet.</p>
+        ) : (
+          <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 12 }}>
+            {harborRequests.map((req) => (
+              <li
+                key={req.id}
+                style={{
+                  border: "1px solid #e5e5e5",
+                  borderRadius: 8,
+                  padding: 12,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div>
+                  <strong>{req.sellerName}</strong> — {req.propertyAddress}
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    {req.items.length} items · Est. ${req.totalEstimatedValue} · Status:{" "}
+                    <strong>{req.status}</strong>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {req.status === "pending" && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch("/api/harbor-light", {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ id: req.id, status: "confirmed" }),
+                        });
+                        void loadHarborQueue();
+                      }}
+                    >
+                      Confirm Pickup
+                    </button>
+                  )}
+                  {req.status === "confirmed" && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch("/api/harbor-light", {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ id: req.id, status: "completed" }),
+                        });
+                        void loadHarborQueue();
+                      }}
+                    >
+                      Mark Completed
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </main>
   );
 }

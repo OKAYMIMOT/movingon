@@ -36,6 +36,7 @@ export default function PortalPage() {
   const [address, setAddress] = useState("");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
+  const [autoDonateDays, setAutoDonateDays] = useState<0 | 7 | 14>(0);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -1219,13 +1220,21 @@ export default function PortalPage() {
     });
   }
 
-  function handleDownloadDispositionPdf(kind: "keep" | "remove") {
+  function handleDownloadDispositionPdf(kind: "keep" | "remove" | "donate") {
     const isKeep = kind === "keep";
+    const isDonate = kind === "donate";
     const list = items.filter((i) => i.disposition === kind);
-    const title = isKeep ? "Keep Items List" : "Junk Pickup Items List";
-    const emptyMsg = isKeep
-      ? "No items marked as Keep."
-      : "No items marked for Junk Pickup.";
+    const title = isDonate
+      ? "Harbor Light Project — Tax-Deductible Donation Receipt"
+      : isKeep
+        ? "Keep Items List"
+        : "Junk Pickup Items List";
+    const emptyMsg = isDonate
+      ? "No items marked for Donate."
+      : isKeep
+        ? "No items marked as Keep."
+        : "No items marked for Junk Pickup.";
+    const totalDonationValue = list.reduce((sum, i) => sum + (Number(i.estimated_value) || 0), 0);
     const today = new Date().toLocaleDateString();
     const escapeHtml = (s: string) =>
       s
@@ -1237,14 +1246,22 @@ export default function PortalPage() {
     const rowsHtml =
       list.length === 0
         ? `<p style="color:#666;font-size:13px;">${emptyMsg}</p>`
-        : `<table><thead><tr><th>Item</th><th>Category</th><th>Condition</th></tr></thead><tbody>${list
+        : `<table><thead><tr><th>Item</th><th>Category</th><th>Condition</th>${
+            isDonate ? "<th>Est. Fair Market Value</th>" : ""
+          }</tr></thead><tbody>${list
             .map(
               (i) =>
                 `<tr><td><strong>${escapeHtml(i.name)}</strong></td><td>${escapeHtml(
                   i.category || "General"
-                )}</td><td>${escapeHtml(i.condition)}</td></tr>`
+                )}</td><td>${escapeHtml(i.condition)}</td>${
+                  isDonate ? `<td>$${Number(i.estimated_value) || 0}</td>` : ""
+                }</tr>`
             )
-            .join("")}</tbody></table>`;
+            .join("")}</tbody></table>${
+            isDonate
+              ? `<p style="margin-top:16px;font-size:14px;"><strong>Total Estimated Fair Market Value: $${totalDonationValue}</strong></p><p style="color:#555;font-size:12px;">Nonprofit Recipient: Harbor Light Project · 501(c)(3) Estate Donation</p>`
+              : ""
+          }`;
 
     const html = `<!doctype html>
 <html>
@@ -3547,6 +3564,94 @@ export default function PortalPage() {
                   ))}
               </ul>
             )}
+          </div>
+
+          <div className="mo-panel">
+            <h2 className="mo-h2">4. Donate to Harbor Light Project</h2>
+            <p className="mo-muted" style={{ marginBottom: 12 }}>
+              {items.filter((i) => i.disposition === "donate").length} items marked for donation
+              {items.filter((i) => i.disposition === "donate").length > 0
+                ? ` · Est. $${items
+                    .filter((i) => i.disposition === "donate")
+                    .reduce((sum, i) => sum + (Number(i.estimated_value) || 0), 0)} tax-deductible value`
+                : "."}
+            </p>
+            {items.filter((i) => i.disposition === "donate").length > 0 && (
+              <>
+                <ul className="mo-list" style={{ marginBottom: 12 }}>
+                  {items
+                    .filter((i) => i.disposition === "donate")
+                    .map((item) => (
+                      <li key={item.id} className="mo-list-row">
+                        <div>
+                          <strong>{item.name}</strong>
+                          <div className="mo-muted">
+                            {item.category} · Est. ${item.estimated_value}
+                          </div>
+                        </div>
+                        <span className="mo-tag">Harbor Light</span>
+                      </li>
+                    ))}
+                </ul>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="mo-btn mo-btn-primary"
+                    onClick={async () => {
+                      const donateItems = items.filter((i) => i.disposition === "donate");
+                      await fetch("/api/harbor-light", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          propertyAddress: address,
+                          sellerName: fullName,
+                          sellerEmail: email,
+                          sellerPhone: phone || localStorage.getItem("movingon_user_phone") || "",
+                          preferredDates: selectedDates,
+                          items: donateItems.map((i) => ({
+                            id: i.id,
+                            name: i.name,
+                            category: i.category,
+                            condition: i.condition,
+                            estimatedValue: i.estimated_value,
+                          })),
+                        }),
+                      });
+                      setNotice("Harbor Light Project pickup requested!");
+                    }}
+                  >
+                    Schedule Harbor Light Pickup
+                  </button>
+                  <button
+                    type="button"
+                    className="mo-btn mo-btn-secondary"
+                    onClick={() => handleDownloadDispositionPdf("donate")}
+                  >
+                    Download Tax Receipt PDF
+                  </button>
+                </div>
+              </>
+            )}
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #e5e5e5", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span className="mo-muted" style={{ fontSize: 13 }}>
+                <strong>Zero-Waste Estate Mode:</strong> Auto-donate unsold items after
+              </span>
+              <div className="mo-seg" style={{ width: "auto" }}>
+                {([0, 7, 14] as const).map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    className={`mo-seg-btn ${autoDonateDays === days ? "active" : ""}`}
+                    onClick={() => {
+                      setAutoDonateDays(days);
+                      localStorage.setItem("movingon_auto_donate_days", String(days));
+                    }}
+                  >
+                    {days === 0 ? "Off" : `${days}d`}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="mo-panel">
