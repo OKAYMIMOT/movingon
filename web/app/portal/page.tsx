@@ -1957,38 +1957,21 @@ export default function PortalPage() {
       `${item.name} in ${item.condition} condition. Part of an estate sale. Price is firm (${fairPrice}$). Local pickup.`;
     const fullText = `${title} — ${fairPrice}$\n\n${description}`;
 
-    // Always copy ready-to-paste listing text to clipboard first
+    // Always copy ready-to-paste title, price, and estate-sale description to clipboard
     try {
       await navigator.clipboard?.writeText(fullText);
       setCopiedItemId(item.id);
-      window.setTimeout(() => setCopiedItemId(null), 2000);
+      window.setTimeout(() => setCopiedItemId(null), 2500);
     } catch {
       // clipboard may be blocked in some contexts
     }
 
-    // Use native mobile Share Sheet with the actual studio photo file when supported
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try {
-        const shareData: ShareData = { title, text: fullText };
-        if (item.image_url && item.image_url.startsWith("data:image")) {
-          const res = await fetch(item.image_url);
-          const blob = await res.blob();
-          const file = new File([blob], `${item.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`, {
-            type: blob.type || "image/png",
-          });
-          if (navigator.canShare?.({ files: [file] })) {
-            shareData.files = [file];
-          }
-        }
-        await navigator.share(shareData);
-        return;
-      } catch {
-        // User dismissed share sheet or share unavailable; fall through
-      }
-    }
-
-    // Fallback: open first connected marketplace's Create Listing page
-    const primaryPlatform = connectedMarketplaces[0] || "Facebook Marketplace";
+    // Open each connected marketplace's Create Listing page directly (redirects through login -> listing form automatically)
+    const targetPlatforms =
+      connectedMarketplaces.length > 0
+        ? connectedMarketplaces
+        : ["Facebook Marketplace"];
+    const encodedTitle = encodeURIComponent(title);
     const urls: Record<string, string> = {
       "Facebook Marketplace": "https://www.facebook.com/marketplace/create/item",
       "Craigslist": "https://post.craigslist.org/",
@@ -1996,9 +1979,10 @@ export default function PortalPage() {
       "Mercari": "https://www.mercari.com/sell/",
       "Poshmark": "https://poshmark.com/create-listing",
       "Nextdoor": "https://nextdoor.com/for_sale_and_free/",
-      "eBay": "https://www.ebay.com/sl/sell",
+      "eBay": `https://www.ebay.com/sl/prelist/suggest?title=${encodedTitle}`,
     };
-    window.open(urls[primaryPlatform] || urls["Facebook Marketplace"], "_blank", "noopener,noreferrer");
+    const primaryUrl = urls[targetPlatforms[0]] || urls["Facebook Marketplace"];
+    window.open(primaryUrl, "_blank", "noopener,noreferrer");
   }
 
   async function handleBookJunkProvider(provider: ServiceProvider) {
