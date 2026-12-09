@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="16" fill="#315c4b"/>
+  <!-- Minimalist roofline -->
+  <path d="M14 31 L32 15 L50 31" fill="none" stroke="#f7f5f0" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Gentle forward-moving path / arrow through the doorway -->
+  <path d="M21 47 C24 38, 30 35, 42 35" fill="none" stroke="#f7f5f0" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M36 29 L43 35 L36 41" fill="none" stroke="#f7f5f0" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
