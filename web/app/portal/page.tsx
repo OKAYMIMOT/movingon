@@ -1752,8 +1752,8 @@ export default function PortalPage() {
     if (!demoMode && token && property) {
       try {
         await approveItem(token, property.id, itemId, disposition);
-      } catch (err) {
-        setError((err as Error).message);
+      } catch {
+        // Locally scanned items may not exist in backend DB yet; local disposition state is already updated
       }
     }
   }
