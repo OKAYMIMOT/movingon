@@ -1949,6 +1949,58 @@ export default function PortalPage() {
     }, 30_000);
   }
 
+  async function handleMobileNativeShare(item: InventoryItem, fairPrice: number) {
+    const polished = polishedListings[item.id];
+    const title = polished?.title || item.name;
+    const description =
+      polished?.description ||
+      `${item.name} in ${item.condition} condition. Part of an estate sale. Price is firm (${fairPrice}$). Local pickup.`;
+    const fullText = `${title} — ${fairPrice}$\n\n${description}`;
+
+    // Always copy ready-to-paste listing text to clipboard first
+    try {
+      await navigator.clipboard?.writeText(fullText);
+      setCopiedItemId(item.id);
+      window.setTimeout(() => setCopiedItemId(null), 2000);
+    } catch {
+      // clipboard may be blocked in some contexts
+    }
+
+    // Use native mobile Share Sheet with the actual studio photo file when supported
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        const shareData: ShareData = { title, text: fullText };
+        if (item.image_url && item.image_url.startsWith("data:image")) {
+          const res = await fetch(item.image_url);
+          const blob = await res.blob();
+          const file = new File([blob], `${item.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`, {
+            type: blob.type || "image/png",
+          });
+          if (navigator.canShare?.({ files: [file] })) {
+            shareData.files = [file];
+          }
+        }
+        await navigator.share(shareData);
+        return;
+      } catch {
+        // User dismissed share sheet or share unavailable; fall through
+      }
+    }
+
+    // Fallback: open first connected marketplace's Create Listing page
+    const primaryPlatform = connectedMarketplaces[0] || "Facebook Marketplace";
+    const urls: Record<string, string> = {
+      "Facebook Marketplace": "https://www.facebook.com/marketplace/create/item",
+      "Craigslist": "https://post.craigslist.org/",
+      "OfferUp": "https://offerup.com/post",
+      "Mercari": "https://www.mercari.com/sell/",
+      "Poshmark": "https://poshmark.com/create-listing",
+      "Nextdoor": "https://nextdoor.com/for_sale_and_free/",
+      "eBay": "https://www.ebay.com/sl/sell",
+    };
+    window.open(urls[primaryPlatform] || urls["Facebook Marketplace"], "_blank", "noopener,noreferrer");
+  }
+
   async function handleBookJunkProvider(provider: ServiceProvider) {
     const date = selectedDates[0] || "2026-12-10";
     if (!demoMode && token && property) {
@@ -3000,6 +3052,14 @@ export default function PortalPage() {
                             : "Ready to post"}
                         </span>
                         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="mo-btn mo-btn-primary"
+                            style={{ padding: "6px 12px", fontSize: 12 }}
+                            onClick={() => void handleMobileNativeShare(item, fairPrice)}
+                          >
+                            {copiedItemId === item.id ? "✓ Copied" : "Share / Post"}
+                          </button>
                           <label
                             className="mo-btn mo-btn-secondary"
                             style={{ padding: "6px 10px", fontSize: 12, cursor: "pointer" }}
