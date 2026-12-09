@@ -76,6 +76,58 @@ export default function PortalPage() {
     propertyRef.current = property;
   }, [property]);
 
+  // Real-time cross-device sync (Phone <-> Desktop): poll Postgres every 2.5s so adds/deletes/updates mirror live
+  useEffect(() => {
+    if (!token || !property || demoMode) return;
+    let cancelled = false;
+    const syncNow = async () => {
+      try {
+        const remote = await listItems(token, property.id);
+        if (cancelled) return;
+        const filteredRemote = remote.filter((it) => !deletedIdsRef.current.has(it.id));
+        const remoteById = new Map(filteredRemote.map((it) => [it.id, it]));
+
+        setItems((prev) => {
+          const localPending = prev.filter(
+            (it) => !remoteById.has(it.id) && it.id > 1000000000
+          );
+          const merged = [...filteredRemote, ...localPending];
+          const sameLength = merged.length === prev.length;
+          const unchanged =
+            sameLength &&
+            merged.every((m, idx) => {
+              const p = prev[idx];
+              return (
+                p &&
+                p.id === m.id &&
+                p.name === m.name &&
+                p.estimated_value === m.estimated_value &&
+                p.disposition === m.disposition &&
+                p.image_url === m.image_url
+              );
+            });
+          if (unchanged) return prev;
+          merged.forEach((it) => {
+            if (it.image_url && it.image_url.length > 1000) {
+              studioProcessedIdsRef.current.add(it.id);
+            }
+          });
+          itemsRef.current = merged;
+          return merged;
+        });
+      } catch {
+        // ignore transient network errors
+      }
+    };
+    const timer = window.setInterval(() => {
+      void syncNow();
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [token, property, demoMode]);
+
   // Camera & live detection state
   const [showCameraModal, setShowCameraModal] = useState(true);
   const [cameraActive, setCameraActive] = useState(false);
@@ -1681,8 +1733,7 @@ export default function PortalPage() {
             ? detected.disposition
             : "sell";
         const croppedPhoto = cropItemFromCanvas(canvas, detected.box_2d);
-        const newId =
-          nextItems.reduce((max, it) => Math.max(max, it.id), 0) + 1;
+        const newId = Date.now() + Math.floor(Math.random() * 1000);
         itemFrameQualityRef.current[key] = frameQuality;
         itemVisualSigRef.current[newId] = cropSig;
         itemCapturedAtRef.current[newId] = Date.now();
@@ -1939,11 +1990,6 @@ export default function PortalPage() {
                 { id: 3, name: "College Hunks Hauling Junk", service_type: "junk_removal", contact_email: "pickup@collegehunks.local" },
               ]
         );
-        if (existingItems.length > 0) {
-          setShowCameraModal(false);
-          setStep("review");
-          return;
-        }
       }
       setShowCameraModal(true);
       setStep("camera");
