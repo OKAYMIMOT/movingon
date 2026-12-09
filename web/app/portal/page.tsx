@@ -889,13 +889,26 @@ export default function PortalPage() {
     }
   }, [token]);
 
-  // Clear stale auth/form errors and reset scroll to top whenever navigating between steps
+  // Clear stale auth/form errors and force exact top-of-page scroll (y = 0) on mount and every step change
   useEffect(() => {
     setError(null);
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    if (typeof window === "undefined") return;
+    if ("scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
     }
-  }, [step]);
+    const scrollTop = () => {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    scrollTop();
+    const raf = window.requestAnimationFrame(scrollTop);
+    const t = window.setTimeout(scrollTop, 60);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+    };
+  }, [step, token]);
 
   function handleDeleteItem(itemId: number) {
     deletedIdsRef.current.add(itemId);
