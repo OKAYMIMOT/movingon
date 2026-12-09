@@ -13,6 +13,8 @@ export async function POST(req: NextRequest) {
       propertyAddress = "",
       buyerMessage,
       history = [],
+      sellerEmail,
+      sellerPhone,
     } = (await req.json()) as {
       itemName?: string;
       condition?: string;
@@ -22,6 +24,8 @@ export async function POST(req: NextRequest) {
       propertyAddress?: string;
       buyerMessage?: string;
       history?: Array<{ role: "buyer" | "seller"; text: string }>;
+      sellerEmail?: string;
+      sellerPhone?: string;
     };
 
     if (!itemName || !buyerMessage) {
@@ -107,6 +111,8 @@ Return ONLY valid JSON (no markdown fences):
         itemName: itemName || "item",
         buyerMessage,
         agreedPrice: typeof price === "number" ? price : null,
+        sellerEmail,
+        sellerPhone,
       });
     }
 

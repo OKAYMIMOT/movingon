@@ -2,16 +2,21 @@ interface PickupNotificationPayload {
   itemName: string;
   buyerMessage: string;
   agreedPrice?: number | null;
+  sellerEmail?: string | null;
+  sellerPhone?: string | null;
 }
 
 /**
  * Sends Email (Resend) and SMS (Twilio) notifications when a buyer confirms pickup.
+ * Uses the seller's account email/phone if provided, falling back to env vars.
  * Gracefully skips any channel whose environment variables are not configured.
  */
 export async function sendPickupConfirmedNotifications({
   itemName,
   buyerMessage,
   agreedPrice,
+  sellerEmail,
+  sellerPhone,
 }: PickupNotificationPayload): Promise<{ emailSent: boolean; smsSent: boolean }> {
   const priceText = agreedPrice ? ` ($${agreedPrice})` : "";
   const subject = `MovingOn: Pickup Confirmed for ${itemName}${priceText}`;
@@ -22,7 +27,7 @@ export async function sendPickupConfirmedNotifications({
 
   // 1. Email via Resend
   const resendKey = process.env.RESEND_API_KEY;
-  const emailTo = process.env.NOTIFY_EMAIL_TO;
+  const emailTo = sellerEmail?.trim() || process.env.NOTIFY_EMAIL_TO;
   const emailFrom = process.env.NOTIFY_EMAIL_FROM || "MovingOn <notifications@resend.dev>";
 
   if (resendKey && emailTo) {
@@ -53,7 +58,7 @@ export async function sendPickupConfirmedNotifications({
   const twilioSid = process.env.TWILIO_ACCOUNT_SID;
   const twilioToken = process.env.TWILIO_AUTH_TOKEN;
   const twilioFrom = process.env.TWILIO_FROM_NUMBER;
-  const smsTo = process.env.NOTIFY_SMS_TO;
+  const smsTo = sellerPhone?.trim() || process.env.NOTIFY_SMS_TO;
 
   if (twilioSid && twilioToken && twilioFrom && smsTo) {
     try {
