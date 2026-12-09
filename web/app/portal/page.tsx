@@ -87,6 +87,34 @@ export default function PortalPage() {
   // Listings, dates & junk removal state
   const [listings, setListings] = useState<MarketplaceListing[]>([]);
   const [connectedMarketplaces, setConnectedMarketplaces] = useState<string[]>([]);
+
+  // Restore saved marketplace connections across refreshes & relaunches
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const saved = window.localStorage.getItem("movingon_connected_marketplaces");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setConnectedMarketplaces(parsed.filter((x): x is string => typeof x === "string"));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        "movingon_connected_marketplaces",
+        JSON.stringify(connectedMarketplaces)
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [connectedMarketplaces]);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => {
     const suffix = h >= 12 ? "pm" : "am";
