@@ -881,9 +881,12 @@ export default function PortalPage() {
     >
   >({});
 
-  // Clear stale auth/form errors whenever navigating between steps
+  // Clear stale auth/form errors and reset scroll to top whenever navigating between steps
   useEffect(() => {
     setError(null);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
   }, [step]);
 
   function handleDeleteItem(itemId: number) {
@@ -3580,7 +3583,7 @@ export default function PortalPage() {
           padding: 10px 14px;
           border: 1px solid #e2e2df;
           border-radius: 14px;
-          font-size: 14px;
+          font-size: 16px;
           background: #ffffff;
           color: #111111;
           outline: none;
