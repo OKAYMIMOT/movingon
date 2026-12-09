@@ -86,10 +86,7 @@ export default function PortalPage() {
 
   // Listings, dates & junk removal state
   const [listings, setListings] = useState<MarketplaceListing[]>([]);
-  const [connectedMarketplaces, setConnectedMarketplaces] = useState<string[]>([
-    "Facebook Marketplace",
-    "eBay",
-  ]);
+  const [connectedMarketplaces, setConnectedMarketplaces] = useState<string[]>([]);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => {
     const suffix = h >= 12 ? "pm" : "am";
