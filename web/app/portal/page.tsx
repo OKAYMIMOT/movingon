@@ -32,6 +32,7 @@ export default function PortalPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   // Active flow state
   const [step, setStep] = useState<Step>("camera");
@@ -1644,6 +1645,10 @@ export default function PortalPage() {
     setError(null);
     try {
       if (isRegister) {
+        if (password !== confirmPassword) {
+          setError("Passwords do not match.");
+          return;
+        }
         await register(email, fullName, password);
       }
       const res = await login(email, password);
@@ -1838,6 +1843,16 @@ export default function PortalPage() {
               onChange={(e) => setPassword(e.target.value)}
               required
             />
+            {isRegister && (
+              <input
+                className="mo-input"
+                type="password"
+                placeholder="Confirm password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+              />
+            )}
             <button className="mo-btn mo-btn-primary" type="submit">
               {isRegister ? "Create account" : "Sign in"}
             </button>
