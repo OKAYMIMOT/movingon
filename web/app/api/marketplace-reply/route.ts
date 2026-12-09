@@ -48,12 +48,22 @@ export async function POST(req: NextRequest) {
             .join(", ")
         : "flexible upcoming dates";
 
+    // Only expose general city/neighborhood to the AI — NEVER pass the street address so it can never leak
+    const generalArea = (() => {
+      if (!propertyAddress) return "local pickup";
+      const parts = propertyAddress
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return parts.length >= 2 ? parts.slice(1).join(", ") : "local pickup";
+    })();
+
     const prompt = `You are an automated seller assistant on Facebook Marketplace / eBay / Craigslist for MovingOn.
 Item: "${itemName}"
 Condition: "${condition || "good"}"
 Price: ${roundedPrice}$
 Seller's ONLY available pickup dates and times: ${datesText}
-Pickup area: ${propertyAddress || "local pickup"}
+General pickup area (city/neighborhood ONLY): ${generalArea}
 
 Recent conversation:
 ${history.map((m) => `${m.role.toUpperCase()}: ${m.text}`).join("\n")}
@@ -67,7 +77,8 @@ Write a genuinely nonchalant, informative, human-sounding seller reply (1-2 shor
 5. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
 6. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, casually decline and let them know the price is firm.
 7. Share the seller's available pickup dates and time windows (${datesText}) when discussing pickup or availability.
-8. If the buyer confirms one of the available pickup dates/times, casually confirm the pickup and let them know you'll send the exact address before they head over.
+8. NEVER share or mention a street address or house number in your reply. If the buyer asks where pickup is, only mention the general area (${generalArea}).
+9. If the buyer confirms one of the available pickup dates/times, casually confirm it and say something natural like "Sounds good, lmk when you're heading over and I'll send over the address" (never contradict yourself by including an address in that message).
 
 Return ONLY valid JSON (no markdown fences):
 {
