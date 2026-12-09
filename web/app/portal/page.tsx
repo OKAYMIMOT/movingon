@@ -1412,6 +1412,14 @@ export default function PortalPage() {
 
       for (const detected of sortedFound) {
         if (!detected?.name) continue;
+        // Strictly block built-in house fixtures & architectural elements (never sellable movable items)
+        if (
+          /\b(kitchen\s+cabinet|bathroom\s+cabinet|wall\s+cabinet|cabinets|cabinetry|ceiling\s+fan|ceiling|floor|flooring|hardwood|countertop|backsplash|baseboard|door|window|blinds|sink|faucet|toilet|bathtub|shower|outlet|light\s+switch|thermostat|vent|stairs|banister|drywall|wall)\b/i.test(
+            detected.name
+          )
+        ) {
+          continue;
+        }
         if (Array.isArray(detected.box_2d) && detected.box_2d.length === 4) {
           const overlapsSameFrame = acceptedBoxesInFrame.some(
             (prevBox) => computeBoxIoU(prevBox, detected.box_2d) >= 0.45
