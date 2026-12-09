@@ -111,6 +111,43 @@ export function listItems(token: string, propertyId: number) {
   return apiFetch<InventoryItem[]>(`/properties/${propertyId}/items`, {}, token);
 }
 
+export function createInventoryItem(
+  token: string,
+  propertyId: number,
+  roomId: number,
+  payload: {
+    name: string;
+    category?: string | null;
+    condition?: string;
+    confidence_score?: number;
+    estimated_value?: number | null;
+    image_url?: string | null;
+  }
+) {
+  return apiFetch<InventoryItem>(
+    `/properties/${propertyId}/rooms/${roomId}/items`,
+    { method: "POST", body: JSON.stringify(payload) },
+    token
+  );
+}
+
+export function updateInventoryItem(
+  token: string,
+  propertyId: number,
+  itemId: number,
+  payload: {
+    name?: string;
+    estimated_value?: number | null;
+    image_url?: string | null;
+  }
+) {
+  return apiFetch<InventoryItem>(
+    `/properties/${propertyId}/items/${itemId}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+    token
+  );
+}
+
 export function approveItem(token: string, propertyId: number, itemId: number, disposition: string) {
   return apiFetch(
     `/properties/${propertyId}/items/${itemId}/approve`,

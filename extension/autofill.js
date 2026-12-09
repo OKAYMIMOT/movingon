@@ -47,7 +47,6 @@
         ? HTMLTextAreaElement.prototype
         : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-    el.focus();
     if (setter) {
       setter.call(el, value);
     } else {
@@ -55,7 +54,6 @@
     }
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    el.blur();
     return true;
   }
 

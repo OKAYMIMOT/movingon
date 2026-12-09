@@ -12,6 +12,7 @@ let jobQueue = [];
 let activeTabId = null;
 let activeJob = null;
 let jobWatchdog = null;
+let movingOnTabId = null;
 let unlistTabId = null;
 let unlistTitles = [];
 
@@ -23,6 +24,10 @@ function startNextJob() {
   if (jobQueue.length === 0) {
     activeTabId = null;
     activeJob = null;
+    // Automatically return focus to the MovingOn tab once all listings are published
+    if (movingOnTabId !== null) {
+      chrome.tabs.update(movingOnTabId, { active: true }).catch(() => {});
+    }
     return;
   }
   activeJob = jobQueue.shift();
@@ -44,6 +49,9 @@ function startNextJob() {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "START_AUTO_POST_BATCH" && Array.isArray(msg.listings)) {
+    if (sender?.tab?.id) {
+      movingOnTabId = sender.tab.id;
+    }
     const listings = msg.listings.map((item, idx) => ({
       ...item,
       batchIndex: idx + 1,

@@ -165,7 +165,7 @@ class InventoryItem(Base):
     requires_human_review: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     estimated_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     disposition: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
-    image_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -7,16 +7,20 @@ import {
   Property,
   ServiceProvider,
   approveItem,
+  createInventoryItem,
   createListing,
   createProperty,
+  createRoom,
   listItems,
   listListings,
   listProperties,
   listProviders,
+  listRooms,
   login,
   publishListing,
   register,
   createBooking,
+  updateInventoryItem,
 } from "../../lib/api";
 
 type Step = "camera" | "review" | "schedule";
@@ -37,6 +41,15 @@ export default function PortalPage() {
   // Active flow state
   const [step, setStep] = useState<Step>("camera");
   const [property, setProperty] = useState<Property | null>(null);
+  const roomIdRef = useRef<number | null>(null);
+  const tokenRef = useRef<string | null>(null);
+  const propertyRef = useRef<Property | null>(null);
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
+  useEffect(() => {
+    propertyRef.current = property;
+  }, [property]);
 
   // Camera & live detection state
   const [showCameraModal, setShowCameraModal] = useState(true);
@@ -553,6 +566,15 @@ export default function PortalPage() {
             itemsRef.current = updated;
             return updated;
           });
+          // Sync studio photo to cloud Postgres for cross-device phone -> laptop handoff
+          if (tokenRef.current && propertyRef.current) {
+            void updateInventoryItem(
+              tokenRef.current,
+              propertyRef.current.id,
+              item.id,
+              { image_url: data.imageBase64 }
+            ).catch(() => {});
+          }
           setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "ready" }));
           return data.imageBase64;
         }
@@ -1034,6 +1056,17 @@ export default function PortalPage() {
           itemsRef.current = next;
           return next;
         });
+        if (tokenRef.current && propertyRef.current) {
+          void updateInventoryItem(
+            tokenRef.current,
+            propertyRef.current.id,
+            item.id,
+            {
+              estimated_value: data.estimated_value,
+              name: data.refined_name || item.name,
+            }
+          ).catch(() => {});
+        }
       }
       setPriceNotes((prev) => ({
         ...prev,
@@ -1602,7 +1635,7 @@ export default function PortalPage() {
           box: validBox,
           confirmed: true,
         });
-        nextItems.push({
+        const createdItem: InventoryItem = {
           name: detected.name,
           category: detected.category || "General",
           condition: detected.condition || "good",
@@ -1613,8 +1646,43 @@ export default function PortalPage() {
           image_url: croppedPhoto,
           id: newId,
           property_id: property?.id ?? 1,
-          room_id: 1,
-        });
+          room_id: roomIdRef.current ?? 1,
+        };
+        nextItems.push(createdItem);
+
+        // Save to cloud Postgres in background so phone scans sync seamlessly to laptop Chrome
+        if (tokenRef.current && propertyRef.current && roomIdRef.current) {
+          const tempId = newId;
+          const activeTok = tokenRef.current;
+          const activePropId = propertyRef.current.id;
+          const activeRoomId = roomIdRef.current;
+          void createInventoryItem(activeTok, activePropId, activeRoomId, {
+            name: createdItem.name,
+            category: createdItem.category,
+            condition: createdItem.condition,
+            confidence_score: createdItem.confidence_score,
+            estimated_value: createdItem.estimated_value,
+            image_url: createdItem.image_url,
+          })
+            .then((saved) => {
+              if (saved?.id && saved.id !== tempId) {
+                if (itemVisualSigRef.current[tempId]) {
+                  itemVisualSigRef.current[saved.id] = itemVisualSigRef.current[tempId];
+                }
+                if (itemCapturedAtRef.current[tempId]) {
+                  itemCapturedAtRef.current[saved.id] = itemCapturedAtRef.current[tempId];
+                }
+                setItems((prev) => {
+                  const remapped = prev.map((it) =>
+                    it.id === tempId ? { ...it, id: saved.id, room_id: saved.room_id } : it
+                  );
+                  itemsRef.current = remapped;
+                  return remapped;
+                });
+              }
+            })
+            .catch(() => {});
+        }
       }
 
       if (addedCount > 0 || upgradedCount > 0) {
@@ -1783,12 +1851,26 @@ export default function PortalPage() {
       const activeProp = props[0] ?? null;
       setProperty(activeProp);
       if (activeProp) {
+        let rooms = await listRooms(res.access_token, activeProp.id);
+        if (rooms.length === 0) {
+          const defaultRoom = await createRoom(res.access_token, activeProp.id, "Home Walkthrough");
+          rooms = [defaultRoom];
+        }
+        roomIdRef.current = rooms[0]?.id ?? null;
+
         const [existingItems, existingListings, provs] = await Promise.all([
           listItems(res.access_token, activeProp.id),
           listListings(res.access_token, activeProp.id),
           listProviders(res.access_token),
         ]);
-        if (existingItems.length > 0) setItems(existingItems);
+        if (existingItems.length > 0) {
+          existingItems.forEach((it) => {
+            if (it.image_url) studioProcessedIdsRef.current.add(it.id);
+            priceCheckedIdsRef.current.add(it.id);
+          });
+          setItems(existingItems);
+          itemsRef.current = existingItems;
+        }
         setListings(existingListings);
         setProviders(
           provs.length > 0
@@ -1799,6 +1881,11 @@ export default function PortalPage() {
                 { id: 3, name: "College Hunks Hauling Junk", service_type: "junk_removal", contact_email: "pickup@collegehunks.local" },
               ]
         );
+        if (existingItems.length > 0) {
+          setShowCameraModal(false);
+          setStep("review");
+          return;
+        }
       }
       setShowCameraModal(true);
       setStep("camera");
@@ -2747,17 +2834,6 @@ export default function PortalPage() {
                             }}
                           />
                         </label>
-                        <button
-                          type="button"
-                          className="mo-btn mo-btn-secondary"
-                          style={{ padding: "4px 11px", fontSize: 11 }}
-                          disabled={priceCheckLoadingId === item.id}
-                          onClick={() => void handleVerifyPrice(item)}
-                        >
-                          {priceCheckLoadingId === item.id
-                            ? "Checking..."
-                            : "Verify Price"}
-                        </button>
                       </div>
                     </div>
                   </div>
@@ -3044,14 +3120,6 @@ export default function PortalPage() {
                             : "Ready to post"}
                         </span>
                         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            className="mo-btn mo-btn-primary"
-                            style={{ padding: "6px 12px", fontSize: 12 }}
-                            onClick={() => void handleMobileNativeShare(item, fairPrice)}
-                          >
-                            {copiedItemId === item.id ? "✓ Copied" : "Share / Post"}
-                          </button>
                           <label
                             className="mo-btn mo-btn-secondary"
                             style={{ padding: "6px 10px", fontSize: 12, cursor: "pointer" }}
