@@ -76,6 +76,29 @@ export default function PortalPage() {
     propertyRef.current = property;
   }, [property]);
 
+  function compressForDbSync(dataUrl?: string | null): Promise<string | null> {
+    if (!dataUrl) return Promise.resolve(null);
+    if (!dataUrl.startsWith("data:image")) return Promise.resolve(dataUrl);
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 720;
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 720, img.naturalHeight || 720));
+        const w = Math.max(1, Math.round((img.naturalWidth || 720) * scale));
+        const h = Math.max(1, Math.round((img.naturalHeight || 720) * scale));
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        if (!ctx) return resolve(dataUrl);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL("image/jpeg", 0.78));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
   // Real-time cross-device sync (Phone <-> Desktop): poll Postgres every 2.5s so adds/deletes/updates mirror live
   useEffect(() => {
     if (!token || !property || demoMode) return;
@@ -88,10 +111,16 @@ export default function PortalPage() {
         const remoteById = new Map(filteredRemote.map((it) => [it.id, it]));
 
         setItems((prev) => {
+          const prevById = new Map(prev.map((it) => [it.id, it]));
+          // Never wipe an existing local photo with a null remote image_url
+          const hydratedRemote = filteredRemote.map((r) => ({
+            ...r,
+            image_url: r.image_url || prevById.get(r.id)?.image_url,
+          }));
           const localPending = prev.filter(
             (it) => !remoteById.has(it.id) && it.id > 1000000000
           );
-          const merged = [...filteredRemote, ...localPending];
+          const merged = [...hydratedRemote, ...localPending];
           const sameLength = merged.length === prev.length;
           const unchanged =
             sameLength &&
@@ -643,14 +672,16 @@ export default function PortalPage() {
             itemsRef.current = updated;
             return updated;
           });
-          // Sync studio photo to cloud Postgres for cross-device phone -> laptop handoff
+          // Compress studio photo (~35KB JPEG) and sync to cloud Postgres for fast reliable Phone -> Laptop display
           if (tokenRef.current && propertyRef.current) {
-            void updateInventoryItem(
-              tokenRef.current,
-              propertyRef.current.id,
-              item.id,
-              { image_url: data.imageBase64 }
-            ).catch(() => {});
+            const tok = tokenRef.current;
+            const pid = propertyRef.current.id;
+            void compressForDbSync(data.imageBase64).then((compact) => {
+              if (!compact) return;
+              return updateInventoryItem(tok, pid, item.id, {
+                image_url: compact,
+              }).catch(() => {});
+            });
           }
           setAutoPrepStatus((prev) => ({ ...prev, [item.id]: "ready" }));
           return data.imageBase64;
@@ -1765,14 +1796,17 @@ export default function PortalPage() {
           const activeTok = tokenRef.current;
           const activePropId = propertyRef.current.id;
           const activeRoomId = roomIdRef.current;
-          void createInventoryItem(activeTok, activePropId, activeRoomId, {
-            name: createdItem.name,
-            category: createdItem.category,
-            condition: createdItem.condition,
-            confidence_score: createdItem.confidence_score,
-            estimated_value: createdItem.estimated_value,
-            image_url: createdItem.image_url,
-          })
+          void compressForDbSync(createdItem.image_url)
+            .then((compactImg) =>
+              createInventoryItem(activeTok, activePropId, activeRoomId, {
+                name: createdItem.name,
+                category: createdItem.category,
+                condition: createdItem.condition,
+                confidence_score: createdItem.confidence_score,
+                estimated_value: createdItem.estimated_value,
+                image_url: compactImg,
+              })
+            )
             .then((saved) => {
               if (saved?.id && saved.id !== tempId) {
                 if (itemVisualSigRef.current[tempId]) {
