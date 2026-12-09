@@ -1,65 +1,24 @@
 services:
   - type: web
     name: movingon-api
+    plan: free
     runtime: docker
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health/live
     envVars:
       - key: APP_ENV
         value: production
+      - key: JWT_SECRET
+        generateValue: true
       - key: DATABASE_URL
         fromDatabase:
           name: movingon-db
           property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: redis
-          name: movingon-redis
-          property: connectionString
-      - key: S3_BUCKET
-        sync: false
-      - key: S3_REGION
-        value: us-east-1
-      - key: S3_ACCESS_KEY_ID
-        sync: false
-      - key: S3_SECRET_ACCESS_KEY
-        sync: false
-
-  - type: worker
-    name: movingon-worker
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    dockerCommand: celery -A app.worker.celery_app worker --loglevel=info
-    envVars:
-      - key: APP_ENV
-        value: production
-      - key: DATABASE_URL
-        fromDatabase:
-          name: movingon-db
-          property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: redis
-          name: movingon-redis
-          property: connectionString
-
-  - type: web
-    name: movingon-web
-    runtime: docker
-    dockerfilePath: ./web/Dockerfile
-    dockerContext: ./web
-    envVars:
-      - key: NEXT_PUBLIC_API_URL
-        fromService:
-          type: web
-          name: movingon-api
-          property: host
-
-  - type: redis
-    name: movingon-redis
-    ipAllowList: []
+      - key: CORS_ORIGINS
+        value: https://movingon-nine.vercel.app,http://localhost:3000,http://localhost:3001
 
 databases:
   - name: movingon-db
+    plan: free
     databaseName: movingon
     user: movingon
