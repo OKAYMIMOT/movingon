@@ -2808,7 +2808,7 @@ export default function PortalPage() {
                   onClick={handlePlaceAllOrders}
                   disabled={ordersPlaced || items.filter((i) => i.disposition === "sell").length === 0}
                 >
-                  {ordersPlaced ? "Orders Placed" : "Place All Orders"}
+                  {ordersPlaced ? "✓ Listed" : "Post All Listings"}
                 </button>
                 {ordersPlaced && (
                   <button
