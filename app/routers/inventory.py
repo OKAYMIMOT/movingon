@@ -99,6 +99,7 @@ def create_inventory_item(
             payload.confidence_score, payload.estimated_value
         ),
         estimated_value=payload.estimated_value,
+        image_url=payload.image_url,
         notes=payload.notes,
     )
     db.add(item)
