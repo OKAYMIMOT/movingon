@@ -39,16 +39,25 @@
     pill.textContent = text;
   }
 
-  // Stabilize Facebook's right-side preview panel so typing/dropdowns never make it jump/shake
+  // Lock scrollbars & disable CSS transitions on Facebook's Create Listing page to stop preview shaking
   if (window.location.hostname.includes("facebook.com")) {
     let styleEl = document.getElementById("movingon-no-shake-style");
     if (!styleEl) {
       styleEl = document.createElement("style");
       styleEl.id = "movingon-no-shake-style";
       styleEl.textContent = `
-        * { scroll-behavior: auto !important; }
+        html, body {
+          overflow-y: scroll !important;
+          scrollbar-gutter: stable !important;
+        }
+        *, *::before, *::after {
+          transition: none !important;
+          animation: none !important;
+          scroll-behavior: auto !important;
+        }
         div[aria-label*="Preview" i], div[role="main"] {
           overflow-anchor: none !important;
+          contain: layout style !important;
         }
       `;
       document.head.appendChild(styleEl);
