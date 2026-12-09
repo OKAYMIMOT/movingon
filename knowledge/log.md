@@ -6,6 +6,18 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-08 - Session Wrap-up (Production Launch on Vercel + Render, Cloud Studio AI & Live Market Pricing)
+* **Accomplished**:
+  - **Production Deployment (`https://movingon-nine.vercel.app` + `https://movingon-api.onrender.com`)**: Upgraded `next` to `^15.5.29` (`CVE-2025-66478`), deployed frontend (`web/`) to Vercel with `GEMINI_API_KEY`, `AI_PROVIDER=gemini`, and `NEXT_PUBLIC_API_URL`; configured `render.yaml` for Render's 100% Free Plan (FastAPI + PostgreSQL), fixed `Dockerfile` (`$PORT` + `alembic upgrade head`), normalized `postgres://` URLs in `app/db.py` & `migrations/env.py`, added `httpx` to production deps, and enabled `CORSMiddleware` in `app/main.py`.
+  - **Fast Walkthrough Scanner & Smart Deduplication (`web/app/portal/page.tsx`, `web/app/api/identify/route.ts`)**: Built non-blocking walkthrough capture with 2–3x parallel AI workers, latest-first 4-frame ring buffer, `7s` abort timeout, 4-state frosted-white camera HUD, full-bleed `object-fit: cover` viewfinder, 22% no-cutoff crop padding, 10s time-window + brightness-normalized visual + semantic deduplication, and strict built-in fixture exclusion (cabinets, floors, ceiling fans, etc.).
+  - **Cloud Gemini Studio AI & Live Google Search Pricing (`web/app/api/enhance-photo/route.ts`, `web/app/api/price-check/route.ts`)**: Replaced on-device WebAssembly cutouts with 3x parallel Cloud Gemini Studio AI (`gemini-2.5-flash-image`) for smooth 60fps Page 2 scrolling; added automatic live Google Search market appraisal (`/api/price-check`) pricing by exact brand, model, and condition (returning `verified_brand` only when 100% certain) + inline price editing + Page 2 `Retake` & instant `✕` delete.
+  - **Auth, UX, Storage & AI Seller Polish (`app/storage.py`, `app/worker.py`, `web/app/api/marketplace-listing/route.ts`, `web/app/api/marketplace-reply/route.ts`)**: Added `Confirm password` on sign-up, removed Demo Mode button and Move-Out Deadline panel, forced exact top-of-page scroll (`y=0`) and `1.0` mobile viewport zoom, persisted connected marketplaces in `localStorage` (starting empty), added `Unlist All Posts`, added default local junk removal providers fallback, added automatic post-publish S3/R2 + client photo deletion, stripped street address from AI Seller prompt so it never leaks, required citing exact pickup time windows, and added casual estate-sale mentions to nonchalant listing descriptions.
+* **Current State**: `main` (`e6f0fe3`) is live in production on Vercel (`https://movingon-nine.vercel.app`) and Render (`https://movingon-api.onrender.com`, `HTTP 200`).
+* **Next Steps**:
+  1. Add lightweight rate-limiting on `/api/identify`, `/api/enhance-photo`, and `/api/price-check` before wide public traffic.
+  2. Configure S3/Cloudflare R2 credentials on Render when ready to persist temporary item photos server-side.
+  3. Enable 2FA on Vercel, Render, and GitHub accounts and rotate any keys previously shared in chat.
+
 ## 2026-12-07 - Session Wrap-up (Mobile Studio Photos, Live Tracking & Marketplace Polish)
 * **Accomplished**:
   - **1080p HD Camera, Fast Live Tracking & Auto-Upgrade (`web/app/portal/page.tsx`)**: Upgraded rear camera to `1920x1080` with `68vh` uncropped viewfinder (`object-fit: contain`), 2-frame `60ms` sharpness burst, fast `640px` AI preview (`1.1s` scan interval) while cropping from full-HD, fluid on-device **white** tracking box that snaps **green (`Scanned`)** for `0.9s` on confirmed capture, bigger `88×88` Page 2 thumbnails, and automatic photo replacement when a sharper/better-framed angle of an already-scanned item is detected.
