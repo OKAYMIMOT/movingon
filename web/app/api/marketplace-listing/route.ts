@@ -40,10 +40,10 @@ Write a clean, scroll-stopping, honest resale listing for this item:
 Rules:
 1. "title": 4 to 9 words, natural search keywords buyers actually type (material, style, color if visible in photo, item type). ${verifiedBrand ? `Include the verified brand "${verifiedBrand}" naturally.` : "NEVER guess or invent a brand name — keep it accurately generic."} No ALL CAPS, no spammy emojis.
 2. "description": 3 to 4 short, calm, nonchalant lines:
-   - 1 relaxed, matter-of-fact opening sentence stating what it is and its honest condition (no hype, no exclamation marks, no salesy fluff).
+   - 1 relaxed, matter-of-fact opening sentence stating what it is, its honest condition, and casually mentioning it is part of an estate sale (no hype, no exclamation marks, no salesy fluff).
    - 2 short bullet points ("• ...") covering practical details visible in the photo (material, color/finish, everyday use).
-   - Final line: "Price is firm (${roundedPrice}$). Local pickup."
-3. Keep the tone genuinely calm, nonchalant, and informative — like a normal person casually listing items while moving. Never sound like an ad or a bot.
+   - Final line: "Part of an estate sale. Price is firm (${roundedPrice}$). Local pickup."
+3. Keep the tone genuinely calm, nonchalant, and informative — like a normal person casually clearing out a home. Never sound like an ad or a bot.
 
 Return ONLY valid JSON (no markdown fences):
 {
