@@ -2281,66 +2281,117 @@ export default function PortalPage() {
             )}
           </div>
 
-          <div className="mo-panel">
-            <div className="mo-panel-head">
-              <h2 className="mo-h2">Detected Items ({items.length})</h2>
-              <div style={{ display: "flex", gap: "8px" }}>
-                <button
-                  className="mo-btn"
-                  onClick={() => {
-                    if (cameraActive) {
-                      stopCamera();
-                    } else {
-                      void handleAllowCamera();
-                    }
-                  }}
-                >
-                  {cameraActive
-                    ? "Stop"
-                    : hasScannedOnce
-                      ? "Resume"
-                      : "Begin Scan"}
-                </button>
-                <button
-                  className="mo-btn mo-btn-primary"
-                  onClick={() => {
-                    stopCamera();
-                    setStep("review");
-                  }}
-                >
-                  Done
-                </button>
+          {/* Clean thumb-friendly mobile action bar */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 10,
+            }}
+          >
+            <button
+              className="mo-btn"
+              style={{ padding: "13px 16px", fontSize: 14 }}
+              onClick={() => {
+                if (cameraActive) {
+                  stopCamera();
+                } else {
+                  void handleAllowCamera();
+                }
+              }}
+            >
+              {cameraActive
+                ? "Pause Scan"
+                : hasScannedOnce
+                  ? "Resume Scan"
+                  : "Begin Scan"}
+            </button>
+            <button
+              className="mo-btn mo-btn-primary"
+              style={{ padding: "13px 16px", fontSize: 14 }}
+              onClick={() => {
+                stopCamera();
+                setStep("review");
+              }}
+            >
+              {items.length > 0 ? `Review (${items.length})` : "Done"}
+            </button>
+          </div>
+
+          <div className="mo-panel" style={{ padding: 16 }}>
+            <div className="mo-panel-head" style={{ marginBottom: 12 }}>
+              <div>
+                <h2 className="mo-h2" style={{ fontSize: 16 }}>
+                  Scanned Items ({items.length})
+                </h2>
+                <p className="mo-muted" style={{ fontSize: 12 }}>
+                  {items.length === 0
+                    ? "Tap Begin Scan and pan smoothly around the room."
+                    : "Newest captures appear first. Tap Review when finished."}
+                </p>
               </div>
+              {items.length > 0 && (
+                <span className="mo-tag">
+                  Est. $
+                  {items
+                    .reduce((sum, it) => sum + (it.estimated_value ?? 0), 0)
+                    .toLocaleString()}
+                </span>
+              )}
             </div>
 
-            {items.length === 0 ? (
-              <p className="mo-muted">Point your camera around the room to detect furniture and items...</p>
-            ) : (
+            {items.length > 0 && (
               <ul className="mo-list">
-                {items.map((item) => (
-                  <li key={item.id} className="mo-list-row">
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                {[...items].reverse().map((item) => (
+                  <li
+                    key={item.id}
+                    className="mo-list-row"
+                    style={{ padding: "10px 12px" }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                       {item.image_url && (
                         <img
                           src={item.image_url}
                           alt={item.name}
+                          loading="lazy"
+                          decoding="async"
                           style={{
-                            width: 48,
-                            height: 48,
+                            width: 52,
+                            height: 52,
                             objectFit: "cover",
-                            borderRadius: 8,
+                            borderRadius: 10,
                             flexShrink: 0,
                           }}
                         />
                       )}
-                      <div>
-                        <strong>{item.name}</strong>
-                        <div className="mo-muted">
-                          {item.category} · Est. ${item.estimated_value ?? 0}
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontWeight: 600,
+                            fontSize: 14,
+                            color: "#111111",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {item.name}
+                        </div>
+                        <div className="mo-muted" style={{ fontSize: 12 }}>
+                          {item.category}
                         </div>
                       </div>
                     </div>
-                    <span className="mo-tag">{Math.round(item.confidence_score * 100)}%</span>
+                    <span
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 700,
+                        color: "#111111",
+                        flexShrink: 0,
+                      }}
+                    >
+                      ${item.estimated_value ?? 0}
+                    </span>
                   </li>
                 ))}
               </ul>
