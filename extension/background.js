@@ -15,6 +15,7 @@ let jobWatchdog = null;
 let movingOnTabId = null;
 let unlistTabId = null;
 let unlistTitles = [];
+let injectedJobId = null;
 
 function startNextJob() {
   if (jobWatchdog) {
@@ -22,29 +23,45 @@ function startNextJob() {
     jobWatchdog = null;
   }
   if (jobQueue.length === 0) {
-    activeTabId = null;
     activeJob = null;
+    injectedJobId = null;
     // Automatically return focus to the MovingOn tab once all listings are published
     if (movingOnTabId !== null) {
       chrome.tabs.update(movingOnTabId, { active: true }).catch(() => {});
     }
     return;
   }
+
   activeJob = jobQueue.shift();
+  injectedJobId = null;
   const targetUrl =
     MARKETPLACE_URLS[activeJob.platform] || MARKETPLACE_URLS["Facebook Marketplace"];
 
-  chrome.tabs.create({ url: targetUrl, active: true }, (tab) => {
+  const onTabReady = (tab) => {
     if (!tab?.id) {
       startNextJob();
       return;
     }
     activeTabId = tab.id;
-    // Safety watchdog: if a single listing takes >55s, advance to the next one
+    // Generous 90s watchdog so slow FB uploads never get cut off mid-publish
     jobWatchdog = setTimeout(() => {
       startNextJob();
-    }, 55_000);
-  });
+    }, 90_000);
+  };
+
+  // Reuse the SAME single tab for every listing instead of opening multiple tabs
+  if (activeTabId !== null) {
+    chrome.tabs.get(activeTabId, (existingTab) => {
+      if (chrome.runtime.lastError || !existingTab) {
+        activeTabId = null;
+        chrome.tabs.create({ url: targetUrl, active: true }, onTabReady);
+      } else {
+        chrome.tabs.update(activeTabId, { url: targetUrl, active: true }, onTabReady);
+      }
+    });
+  } else {
+    chrome.tabs.create({ url: targetUrl, active: true }, onTabReady);
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -52,15 +69,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender?.tab?.id) {
       movingOnTabId = sender.tab.id;
     }
+    const batchTs = Date.now();
     const listings = msg.listings.map((item, idx) => ({
       ...item,
+      jobId: `${batchTs}-${idx}`,
       batchIndex: idx + 1,
       batchTotal: msg.listings.length,
       autoSubmit: true,
     }));
     chrome.storage.local.set({
       movingon_last_batch_count: listings.length,
-      movingon_last_batch_at: Date.now(),
+      movingon_last_batch_at: batchTs,
     });
     jobQueue = listings;
     startNextJob();
@@ -96,9 +115,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg?.type === "JOB_PUBLISHED") {
     const tabId = sender?.tab?.id;
-    if (tabId && tabId === activeTabId) {
-      // Advance sequentially to the next item in the batch
-      setTimeout(() => startNextJob(), 1500);
+    if (tabId && tabId === activeTabId && msg.jobId === activeJob?.jobId) {
+      setTimeout(() => startNextJob(), 1800);
     }
     sendResponse({ ok: true });
     return true;
@@ -114,6 +132,9 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     return;
   }
   if (tabId !== activeTabId || !activeJob) return;
+  // Only inject ONCE per jobId so SPA updates never double-run autofill
+  if (injectedJobId === activeJob.jobId) return;
+  injectedJobId = activeJob.jobId;
 
   chrome.scripting
     .executeScript({
@@ -129,6 +150,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   if (tabId === activeTabId) {
     activeTabId = null;
     activeJob = null;
+    injectedJobId = null;
     if (jobQueue.length > 0) {
       startNextJob();
     }

@@ -1,7 +1,4 @@
 (async function runMovingOnAutofill() {
-  if (window.__movingonAutofillRunning) return;
-  window.__movingonAutofillRunning = true;
-
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const response = await new Promise((resolve) => {
@@ -9,6 +6,10 @@
   });
   const job = response?.job;
   if (!job) return;
+
+  // Strict per-job guard so this script NEVER runs twice on the same listing
+  if (window.__movingonActiveJobId === job.jobId) return;
+  window.__movingonActiveJobId = job.jobId;
 
   const progressPrefix =
     job.batchTotal > 1 ? `[${job.batchIndex}/${job.batchTotal}] ` : "";
@@ -23,8 +24,6 @@
         bottom: "20px",
         right: "20px",
         zIndex: "2147483647",
-        background: isDone ? "#111111" : "rgba(255,255,255,0.96)",
-        color: isDone ? "#ffffff" : "#111111",
         padding: "10px 16px",
         borderRadius: "999px",
         fontFamily: '-apple-system, BlinkMacSystemFont, "Inter", sans-serif',
@@ -40,8 +39,24 @@
     pill.textContent = text;
   }
 
+  // Stabilize Facebook's right-side preview panel so typing/dropdowns never make it jump/shake
+  if (window.location.hostname.includes("facebook.com")) {
+    let styleEl = document.getElementById("movingon-no-shake-style");
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = "movingon-no-shake-style";
+      styleEl.textContent = `
+        * { scroll-behavior: auto !important; }
+        div[aria-label*="Preview" i], div[role="main"] {
+          overflow-anchor: none !important;
+        }
+      `;
+      document.head.appendChild(styleEl);
+    }
+  }
+
   function setNativeValue(el, value) {
-    if (!el) return false;
+    if (!el || el.value === value) return true;
     const proto =
       el.tagName === "TEXTAREA"
         ? HTMLTextAreaElement.prototype
@@ -81,11 +96,11 @@
     return null;
   }
 
-  function clickButtonByText(exactOrIncludesList) {
+  function findEnabledButtonByText(exactTargets) {
     const buttons = Array.from(
-      document.querySelectorAll('div[role="button"], button, span[role="button"]')
+      document.querySelectorAll('div[role="button"], button')
     );
-    for (const target of exactOrIncludesList) {
+    for (const target of exactTargets) {
       const lower = target.toLowerCase();
       for (const btn of buttons) {
         if (btn.offsetParent === null) continue;
@@ -93,19 +108,29 @@
         const txt = (btn.textContent || "").trim().toLowerCase();
         const aria = (btn.getAttribute("aria-label") || "").trim().toLowerCase();
         if (txt === lower || aria === lower) {
-          btn.click();
-          return true;
+          return btn;
         }
       }
+    }
+    return null;
+  }
+
+  async function waitForAndClick(exactTargets, maxWaitMs = 10000) {
+    const start = Date.now();
+    while (Date.now() - start < maxWaitMs) {
+      const btn = findEnabledButtonByText(exactTargets);
+      if (btn) {
+        btn.click();
+        return true;
+      }
+      await sleep(350);
     }
     return false;
   }
 
   async function selectDropdownOption(triggerKeywords, optionKeywords) {
     const triggers = Array.from(
-      document.querySelectorAll(
-        'label[role="combobox"], div[role="combobox"], div[role="button"], label'
-      )
+      document.querySelectorAll('label[role="combobox"], div[role="combobox"], label')
     );
     const trigger = triggers.find((el) => {
       if (el.offsetParent === null) return false;
@@ -114,21 +139,21 @@
     });
     if (!trigger) return false;
     trigger.click();
-    await sleep(600);
+    await sleep(700);
 
     const options = Array.from(
-      document.querySelectorAll('div[role="option"], div[role="menuitem"], span')
+      document.querySelectorAll('div[role="option"], div[role="menuitem"], div[role="button"] span, span')
     );
     for (const kw of optionKeywords) {
       const lower = kw.toLowerCase();
       const match = options.find((el) => {
         if (el.offsetParent === null) return false;
         const txt = (el.textContent || "").trim().toLowerCase();
-        return txt === lower || txt.includes(lower);
+        return txt === lower || (lower.length > 3 && txt.includes(lower));
       });
       if (match) {
         match.click();
-        await sleep(350);
+        await sleep(500);
         return true;
       }
     }
@@ -158,15 +183,17 @@
 
   // STEP 1: Fill photo, title, price, category, condition, description
   showPill(`${progressPrefix}Step 1/3: Filling "${job.title}"...`);
+  await sleep(1000);
 
   let filledTitle = false;
   let filledPrice = false;
   let filledDesc = false;
   let attachedPhoto = false;
 
-  for (let attempt = 0; attempt < 16; attempt++) {
+  for (let attempt = 0; attempt < 18; attempt++) {
     if (!attachedPhoto && job.imageUrl) {
       attachedPhoto = await attachStudioPhoto(job.imageUrl);
+      if (attachedPhoto) await sleep(600);
     }
     if (!filledTitle) {
       const titleEl = findInputByLabels([
@@ -175,17 +202,26 @@
         "listing name",
         "posting title",
       ]);
-      if (titleEl) filledTitle = setNativeValue(titleEl, job.title || "");
+      if (titleEl) {
+        filledTitle = setNativeValue(titleEl, job.title || "");
+        await sleep(200);
+      }
     }
     if (!filledPrice) {
       const priceEl = findInputByLabels(["price", "amount"]);
-      if (priceEl) filledPrice = setNativeValue(priceEl, String(job.price ?? 0));
+      if (priceEl) {
+        filledPrice = setNativeValue(priceEl, String(job.price ?? 0));
+        await sleep(200);
+      }
     }
     if (!filledDesc) {
       const descEl =
         findInputByLabels(["description", "details", "posting body", "describe"]) ||
         document.querySelector("textarea");
-      if (descEl) filledDesc = setNativeValue(descEl, job.description || "");
+      if (descEl) {
+        filledDesc = setNativeValue(descEl, job.description || "");
+        await sleep(200);
+      }
     }
     if (filledTitle && filledPrice && filledDesc && (attachedPhoto || !job.imageUrl)) {
       break;
@@ -195,12 +231,12 @@
 
   const isFacebook = window.location.hostname.includes("facebook.com");
   if (!isFacebook) {
-    showPill(`${progressPrefix}✓ Filled "${job.title}" — Click Publish`, true);
-    chrome.runtime.sendMessage({ type: "JOB_PUBLISHED" });
+    showPill(`${progressPrefix}✓ Filled "${job.title}"`, true);
+    chrome.runtime.sendMessage({ type: "JOB_PUBLISHED", jobId: job.jobId });
     return;
   }
 
-  // Facebook Marketplace: select Category & Condition dropdowns
+  // Select Category & Condition dropdowns on Step 1
   const catKeywords = [
     job.category || "",
     "furniture",
@@ -218,20 +254,15 @@
     fair: ["used - fair", "fair"],
     poor: ["used - fair", "fair"],
   };
-  const condOptions = condMap[job.condition] || ["used - good", "good"];
-  await selectDropdownOption(["condition"], condOptions);
+  await selectDropdownOption(["condition"], condMap[job.condition] || ["used - good", "good"]);
+  await sleep(1000);
 
-  await sleep(900);
+  // STEP 1 -> STEP 2: Wait for enabled Next button and click it once
+  showPill(`${progressPrefix}Step 2/3: Selecting Door pickup...`);
+  await waitForAndClick(["next"], 12000);
+  await sleep(1800);
 
-  // Advance Step 1 -> Step 2 (Click Next)
-  showPill(`${progressPrefix}Step 2/3: Setting Door pickup...`);
-  for (let i = 0; i < 8; i++) {
-    if (clickButtonByText(["next"])) break;
-    await sleep(600);
-  }
-  await sleep(1600);
-
-  // STEP 2: Select "Door pickup" if present, then click Next (or Publish if 2-step)
+  // STEP 2: Check "Door pickup" if present
   const pickupCandidates = Array.from(
     document.querySelectorAll('input[type="checkbox"], div[role="checkbox"], label, span')
   );
@@ -246,28 +277,31 @@
       doorPickupEl.getAttribute("aria-checked") === "true";
     if (!isChecked) {
       doorPickupEl.click();
-      await sleep(500);
+      await sleep(700);
     }
   }
 
-  // Click Next to reach Step 3 (or Publish if Facebook is already on final step)
-  showPill(`${progressPrefix}Step 3/3: Publishing listing...`);
-  if (!clickButtonByText(["publish"])) {
-    clickButtonByText(["next"]);
-    await sleep(1600);
-    // STEP 3: Click Publish
-    for (let i = 0; i < 10; i++) {
-      if (clickButtonByText(["publish"])) break;
-      await sleep(600);
+  // STEP 2 -> STEP 3: Click Next (unless Publish is already visible)
+  showPill(`${progressPrefix}Step 3/3: Publishing "${job.title}"...`);
+  const alreadyPublish = findEnabledButtonByText(["publish"]);
+  if (alreadyPublish) {
+    alreadyPublish.click();
+  } else {
+    const clickedNext2 = await waitForAndClick(["next"], 8000);
+    if (clickedNext2) {
+      await sleep(1800);
     }
+    // STEP 3: Wait for enabled Publish button and click it
+    await waitForAndClick(["publish"], 12000);
   }
 
-  await sleep(2200);
+  // Wait for Facebook to finish publishing before telling background.js to load the next item
+  await sleep(3500);
   showPill(
     job.batchIndex < job.batchTotal
-      ? `${progressPrefix}✓ Published! Opening next listing...`
-      : `${progressPrefix}✓ All listings published!`,
+      ? `${progressPrefix}✓ Published! Loading next item...`
+      : `${progressPrefix}✓ All ${job.batchTotal} listings published! Returning to MovingOn...`,
     true
   );
-  chrome.runtime.sendMessage({ type: "JOB_PUBLISHED" });
+  chrome.runtime.sendMessage({ type: "JOB_PUBLISHED", jobId: job.jobId });
 })();

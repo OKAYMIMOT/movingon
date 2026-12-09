@@ -40,6 +40,30 @@ export default function PortalPage() {
 
   // Active flow state
   const [step, setStep] = useState<Step>("camera");
+  const [retakeItemId, setRetakeItemId] = useState<number | null>(null);
+
+  function goToStep(nextStep: Step) {
+    setStep((prev) => {
+      if (prev !== nextStep && typeof window !== "undefined") {
+        window.history.pushState({ moStep: nextStep }, "");
+      }
+      return nextStep;
+    });
+  }
+
+  // Browser Back button navigates to previous portal step instead of jumping out to Get Started
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.history.replaceState({ moStep: "camera" }, "");
+    const onPopState = (e: PopStateEvent) => {
+      const target = e.state?.moStep as Step | undefined;
+      if (target === "camera" || target === "review" || target === "schedule") {
+        setStep(target);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
   const [property, setProperty] = useState<Property | null>(null);
   const roomIdRef = useRef<number | null>(null);
   const tokenRef = useRef<string | null>(null);
@@ -1153,6 +1177,32 @@ export default function PortalPage() {
     win.document.close();
     win.focus();
     setTimeout(() => win.print(), 250);
+  }
+
+  function captureRetakeFromCamera() {
+    if (retakeItemId === null) return;
+    const video = videoRef.current;
+    if (!video?.srcObject || video.videoWidth === 0) return;
+    const c = document.createElement("canvas");
+    c.width = video.videoWidth;
+    c.height = video.videoHeight;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, c.width, c.height);
+    const dataUrl = c.toDataURL("image/jpeg", 0.9);
+    const targetId = retakeItemId;
+    studioProcessedIdsRef.current.delete(targetId);
+    setOriginalPhotos((prev) => ({ ...prev, [targetId]: dataUrl }));
+    setItems((prev) => {
+      const next = prev.map((it) =>
+        it.id === targetId ? { ...it, image_url: dataUrl } : it
+      );
+      itemsRef.current = next;
+      return next;
+    });
+    setRetakeItemId(null);
+    stopCamera();
+    goToStep("review");
   }
 
   function handleRetakeItemPhoto(itemId: number, file: File) {
@@ -2280,7 +2330,7 @@ export default function PortalPage() {
         <div className="mo-steps">
           <button
             className={`mo-step ${step === "camera" ? "active" : ""}`}
-            onClick={() => setStep("camera")}
+            onClick={() => goToStep("camera")}
           >
             1. Scan
           </button>
@@ -2288,7 +2338,8 @@ export default function PortalPage() {
             className={`mo-step ${step === "review" ? "active" : ""}`}
             onClick={() => {
               stopCamera();
-              setStep("review");
+              setRetakeItemId(null);
+              goToStep("review");
             }}
           >
             2. Choose ({items.length})
@@ -2297,7 +2348,8 @@ export default function PortalPage() {
             className={`mo-step ${step === "schedule" ? "active" : ""}`}
             onClick={() => {
               stopCamera();
-              setStep("schedule");
+              setRetakeItemId(null);
+              goToStep("schedule");
             }}
           >
             3. Orders &amp; Pickups
@@ -2560,41 +2612,64 @@ export default function PortalPage() {
           </div>
 
           {/* Clean thumb-friendly mobile action bar */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: 10,
-            }}
-          >
-            <button
-              className="mo-btn"
-              style={{ padding: "13px 16px", fontSize: 14 }}
-              onClick={() => {
-                if (cameraActive) {
+          {retakeItemId !== null ? (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <button
+                className="mo-btn"
+                style={{ padding: "13px 16px", fontSize: 14 }}
+                onClick={() => {
+                  setRetakeItemId(null);
                   stopCamera();
-                } else {
-                  void handleAllowCamera();
-                }
+                  goToStep("review");
+                }}
+              >
+                Cancel Retake
+              </button>
+              <button
+                className="mo-btn mo-btn-primary"
+                style={{ padding: "13px 16px", fontSize: 14 }}
+                onClick={captureRetakeFromCamera}
+              >
+                Capture New Photo
+              </button>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 10,
               }}
             >
-              {cameraActive
-                ? "Pause Scan"
-                : hasScannedOnce
-                  ? "Resume Scan"
-                  : "Begin Scan"}
-            </button>
-            <button
-              className="mo-btn mo-btn-primary"
-              style={{ padding: "13px 16px", fontSize: 14 }}
-              onClick={() => {
-                stopCamera();
-                setStep("review");
-              }}
-            >
-              {items.length > 0 ? `Review (${items.length})` : "Done"}
-            </button>
-          </div>
+              <button
+                className="mo-btn"
+                style={{ padding: "13px 16px", fontSize: 14 }}
+                onClick={() => {
+                  if (cameraActive) {
+                    stopCamera();
+                  } else {
+                    void handleAllowCamera();
+                  }
+                }}
+              >
+                {cameraActive
+                  ? "Pause Scan"
+                  : hasScannedOnce
+                    ? "Resume Scan"
+                    : "Begin Scan"}
+              </button>
+              <button
+                className="mo-btn mo-btn-primary"
+                style={{ padding: "13px 16px", fontSize: 14 }}
+                onClick={() => {
+                  stopCamera();
+                  goToStep("review");
+                }}
+              >
+                {items.length > 0 ? `Review (${items.length})` : "Done"}
+              </button>
+            </div>
+          )}
 
           <div className="mo-panel" style={{ padding: 16 }}>
             <div className="mo-panel-head" style={{ marginBottom: 12 }}>
@@ -2807,33 +2882,18 @@ export default function PortalPage() {
                         </div>
                       )}
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <label
+                        <button
+                          type="button"
                           className="mo-btn mo-btn-secondary"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            padding: "4px 11px",
-                            fontSize: 11,
-                            cursor: "pointer",
+                          style={{ padding: "4px 11px", fontSize: 11 }}
+                          onClick={() => {
+                            setRetakeItemId(item.id);
+                            goToStep("camera");
+                            void handleAllowCamera();
                           }}
                         >
                           Retake
-                          <input
-                            type="file"
-                            accept="image/*"
-                            capture="environment"
-                            style={{ display: "none" }}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) {
-                                studioProcessedIdsRef.current.delete(item.id);
-                                handleRetakeItemPhoto(item.id, file);
-                              }
-                              e.currentTarget.value = "";
-                            }}
-                          />
-                        </label>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -2857,7 +2917,7 @@ export default function PortalPage() {
               <button
                 className="mo-btn mo-btn-primary"
                 style={{ width: "100%" }}
-                onClick={() => setStep("schedule")}
+                onClick={() => goToStep("schedule")}
               >
                 Continue to Orders &amp; Dates
               </button>
@@ -3119,25 +3179,6 @@ export default function PortalPage() {
                             ? "Studio Ready"
                             : "Ready to post"}
                         </span>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                          <label
-                            className="mo-btn mo-btn-secondary"
-                            style={{ padding: "6px 10px", fontSize: 12, cursor: "pointer" }}
-                          >
-                            Retake
-                            <input
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              style={{ display: "none" }}
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) handleRetakeItemPhoto(item.id, file);
-                                e.target.value = "";
-                              }}
-                            />
-                          </label>
-                        </div>
                       </div>
                     </li>
                   );
