@@ -112,9 +112,13 @@ export default function PortalPage() {
 
         setItems((prev) => {
           const prevById = new Map(prev.map((it) => [it.id, it]));
-          // Never wipe an existing local photo with a null remote image_url
+          // Never wipe an existing local photo with a null remote image_url; default "pending" to "keep"
           const hydratedRemote = filteredRemote.map((r) => ({
             ...r,
+            disposition:
+              r.disposition === "sell" || r.disposition === "keep" || r.disposition === "remove"
+                ? r.disposition
+                : "keep",
             image_url: r.image_url || prevById.get(r.id)?.image_url,
           }));
           const localPending = prev.filter(
@@ -136,11 +140,6 @@ export default function PortalPage() {
               );
             });
           if (unchanged) return prev;
-          merged.forEach((it) => {
-            if (it.image_url && it.image_url.length > 1000) {
-              studioProcessedIdsRef.current.add(it.id);
-            }
-          });
           itemsRef.current = merged;
           return merged;
         });
@@ -1765,12 +1764,7 @@ export default function PortalPage() {
           continue;
         }
 
-        const validDisposition =
-          detected.disposition === "sell" ||
-          detected.disposition === "keep" ||
-          detected.disposition === "remove"
-            ? detected.disposition
-            : "sell";
+        const validDisposition = "keep";
         const croppedPhoto = cropItemFromCanvas(canvas, detected.box_2d);
         const newId = Date.now() + Math.floor(Math.random() * 1000);
         itemFrameQualityRef.current[key] = frameQuality;
@@ -2015,12 +2009,15 @@ export default function PortalPage() {
           listProviders(res.access_token),
         ]);
         if (existingItems.length > 0) {
-          existingItems.forEach((it) => {
-            if (it.image_url) studioProcessedIdsRef.current.add(it.id);
-            priceCheckedIdsRef.current.add(it.id);
-          });
-          setItems(existingItems);
-          itemsRef.current = existingItems;
+          const normalized = existingItems.map((it) => ({
+            ...it,
+            disposition:
+              it.disposition === "sell" || it.disposition === "keep" || it.disposition === "remove"
+                ? it.disposition
+                : "keep",
+          }));
+          setItems(normalized);
+          itemsRef.current = normalized;
         }
         setListings(existingListings);
         setProviders(
