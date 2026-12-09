@@ -1,10 +1,12 @@
 // Bridge between MovingOn web app and MovingOn Chrome Extension
+document.documentElement.setAttribute("data-movingon-extension", "1.0.0");
 window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, "*");
 
 window.addEventListener("message", (event) => {
   if (event.source !== window || !event.data) return;
 
   if (event.data.type === "MOVINGON_PING_EXTENSION") {
+    document.documentElement.setAttribute("data-movingon-extension", "1.0.0");
     window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, "*");
     return;
   }

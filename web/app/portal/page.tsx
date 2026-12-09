@@ -90,9 +90,17 @@ export default function PortalPage() {
   const [extensionReady, setExtensionReady] = useState(false);
   const mpLoadedRef = useRef(false);
 
-  // Detect MovingOn Auto-Poster Chrome Extension
+  // Detect MovingOn Auto-Poster Chrome Extension (DOM attribute + message handshake)
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const checkDom = () => {
+      if (document.documentElement.getAttribute("data-movingon-extension")) {
+        setExtensionReady(true);
+        return true;
+      }
+      return false;
+    };
+    if (checkDom()) return;
     const onMessage = (e: MessageEvent) => {
       if (e.data?.type === "MOVINGON_EXTENSION_READY") {
         setExtensionReady(true);
@@ -100,7 +108,19 @@ export default function PortalPage() {
     };
     window.addEventListener("message", onMessage);
     window.postMessage({ type: "MOVINGON_PING_EXTENSION" }, "*");
-    return () => window.removeEventListener("message", onMessage);
+    const poll = window.setInterval(() => {
+      if (checkDom()) {
+        window.clearInterval(poll);
+      } else {
+        window.postMessage({ type: "MOVINGON_PING_EXTENSION" }, "*");
+      }
+    }, 600);
+    const stopPoll = window.setTimeout(() => window.clearInterval(poll), 5000);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.clearInterval(poll);
+      window.clearTimeout(stopPoll);
+    };
   }, []);
 
   // Restore saved marketplace connections across refreshes & relaunches
