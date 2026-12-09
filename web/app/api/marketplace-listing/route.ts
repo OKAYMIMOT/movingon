@@ -9,12 +9,14 @@ export async function POST(req: NextRequest) {
       condition = "good",
       price = 0,
       imageBase64,
+      verifiedBrand = null,
     } = (await req.json()) as {
       itemName?: string;
       category?: string;
       condition?: string;
       price?: number;
       imageBase64?: string;
+      verifiedBrand?: string | null;
     };
 
     if (!itemName) {
@@ -33,9 +35,10 @@ Write a clean, scroll-stopping, honest resale listing for this item:
 - Category: "${category}"
 - Condition: "${condition}"
 - Firm Price: ${roundedPrice}$
+- Verified Brand: ${verifiedBrand ? `"${verifiedBrand}" (confirmed — include naturally in the listing)` : "None confirmed (keep completely general, NEVER guess a brand)"}
 
 Rules:
-1. "title": 4 to 9 words, natural search keywords buyers actually type (material, style, color if visible in photo, item type). NEVER guess or invent a brand name unless it is clearly legible in the photo — better to be accurately generic than wrong. No ALL CAPS, no spammy emojis.
+1. "title": 4 to 9 words, natural search keywords buyers actually type (material, style, color if visible in photo, item type). ${verifiedBrand ? `Include the verified brand "${verifiedBrand}" naturally.` : "NEVER guess or invent a brand name — keep it accurately generic."} No ALL CAPS, no spammy emojis.
 2. "description": 3 to 4 short, calm, nonchalant lines:
    - 1 relaxed, matter-of-fact opening sentence stating what it is and its honest condition (no hype, no exclamation marks, no salesy fluff).
    - 2 short bullet points ("• ...") covering practical details visible in the photo (material, color/finish, everyday use).

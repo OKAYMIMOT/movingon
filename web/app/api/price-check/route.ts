@@ -11,11 +11,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { imageBase64, itemName = "item", category = "General" } =
+    const { imageBase64, itemName = "item", category = "General", condition = "good" } =
       (await req.json()) as {
         imageBase64?: string;
         itemName?: string;
         category?: string;
+        condition?: string;
       };
 
     if (!imageBase64) {
@@ -30,10 +31,10 @@ export async function POST(req: NextRequest) {
     const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
 
     const prompt = `You are an expert estate appraiser and resale market researcher.
-Carefully inspect this photo of "${itemName}" (Category: ${category}).
+Carefully inspect this photo of "${itemName}" (Category: ${category}, Condition: ${condition}).
 1. Look closely for ANY text, artist signature, poster title, edition number, brand logo, model number, maker's mark, or collectible/vintage/designer details.
-2. Use Google Search to check real current secondary-market sold prices (eBay Sold, Heritage Auctions, 1stDibs, Chairish, Reverb, Facebook Marketplace) for this EXACT item or closest authentic comparable.
-3. If this appears to be a collectible, signed print, original movie/concert poster, antique, luxury item, or designer piece, reflect its TRUE average market value (even if $500, $2,000, or $5,000+) — do NOT default to generic $20-$30 thrift-store prices.
+2. Use Google Search to check real current secondary-market sold prices (eBay Sold, Heritage Auctions, 1stDibs, Chairish, Reverb, Facebook Marketplace) for this EXACT brand, model, and "${condition}" condition (or closest authentic comparable).
+3. Price accurately for the exact brand, model, AND observed "${condition}" condition — if it is a collectible, signed print, original movie/concert poster, antique, luxury item, or designer piece, reflect its TRUE average market value (even if $500, $2,000, or $5,000+), and never default to generic $20-$30 thrift prices.
 
 Return ONLY valid JSON (no markdown fences):
 {
@@ -41,6 +42,7 @@ Return ONLY valid JSON (no markdown fences):
   "price_range": "e.g. $4,200 - $5,500",
   "note": "brief 1-sentence comp explanation (max 14 words)",
   "is_collectible": boolean,
+  "verified_brand": "exact brand/maker name ONLY if 100% certain from legible logo, label, or unmistakable authentic match, otherwise null",
   "refined_name": "more accurate Marketplace title if brand/artist/model is identified, else same name"
 }`;
 
@@ -90,6 +92,7 @@ Return ONLY valid JSON (no markdown fences):
       price_range?: string;
       note?: string;
       is_collectible?: boolean;
+      verified_brand?: string | null;
       refined_name?: string;
     } = {};
     try {
@@ -111,6 +114,10 @@ Return ONLY valid JSON (no markdown fences):
       price_range: parsed.price_range || "",
       note: parsed.note || "",
       is_collectible: Boolean(parsed.is_collectible),
+      verified_brand:
+        typeof parsed.verified_brand === "string" && parsed.verified_brand.trim()
+          ? parsed.verified_brand.trim()
+          : null,
       refined_name: parsed.refined_name || itemName,
     });
   } catch (err) {

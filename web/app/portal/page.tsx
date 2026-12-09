@@ -681,6 +681,7 @@ export default function PortalPage() {
           condition: item.condition,
           price: fairPrice,
           imageBase64: item.image_url,
+          verifiedBrand: priceNotes[item.id]?.verifiedBrand ?? null,
         }),
       });
       if (res.ok) {
@@ -874,8 +875,16 @@ export default function PortalPage() {
 
   const [priceCheckLoadingId, setPriceCheckLoadingId] = useState<number | null>(null);
   const [priceNotes, setPriceNotes] = useState<
-    Record<number, { range?: string; note?: string; collectible?: boolean }>
+    Record<
+      number,
+      { range?: string; note?: string; collectible?: boolean; verifiedBrand?: string | null }
+    >
   >({});
+
+  // Clear stale auth/form errors whenever navigating between steps
+  useEffect(() => {
+    setError(null);
+  }, [step]);
 
   function handleDeleteItem(itemId: number) {
     deletedIdsRef.current.add(itemId);
@@ -898,6 +907,7 @@ export default function PortalPage() {
           imageBase64: srcImage,
           itemName: item.name,
           category: item.category || "General",
+          condition: item.condition || "good",
         }),
       });
       if (!res.ok) return;
@@ -906,6 +916,7 @@ export default function PortalPage() {
         price_range?: string;
         note?: string;
         is_collectible?: boolean;
+        verified_brand?: string | null;
         refined_name?: string;
       };
       if (typeof data.estimated_value === "number" && data.estimated_value > 0) {
@@ -929,6 +940,7 @@ export default function PortalPage() {
           range: data.price_range,
           note: data.note,
           collectible: data.is_collectible,
+          verifiedBrand: data.verified_brand ?? null,
         },
       }));
     } catch {
@@ -2704,13 +2716,28 @@ export default function PortalPage() {
                   {items.filter((i) => i.disposition === "sell").length} items selected for sale across your connected accounts.
                 </p>
               </div>
-              <button
-                className="mo-btn mo-btn-primary"
-                onClick={handlePlaceAllOrders}
-                disabled={ordersPlaced || items.filter((i) => i.disposition === "sell").length === 0}
-              >
-                {ordersPlaced ? "Orders Placed" : "Place All Orders"}
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  className="mo-btn mo-btn-primary"
+                  onClick={handlePlaceAllOrders}
+                  disabled={ordersPlaced || items.filter((i) => i.disposition === "sell").length === 0}
+                >
+                  {ordersPlaced ? "Orders Placed" : "Place All Orders"}
+                </button>
+                {ordersPlaced && (
+                  <button
+                    type="button"
+                    className="mo-btn mo-btn-secondary"
+                    style={{ color: "#b91c1c" }}
+                    onClick={() => {
+                      setOrdersPlaced(false);
+                      setListings([]);
+                    }}
+                  >
+                    Unlist All Posts
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="mo-mp-bar">
