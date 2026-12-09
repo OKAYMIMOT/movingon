@@ -43,26 +43,6 @@ class User(Base):
     )
 
 
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 
@@ -81,26 +61,6 @@ class AuditLog(Base):
     )
 
 
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
 class Property(Base):
     __tablename__ = "properties"
 
@@ -111,26 +71,6 @@ class Property(Base):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     status: Mapped[str] = mapped_column(String(50), default="active", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -160,26 +100,6 @@ class PropertyMember(Base):
     )
 
 
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
 class Room(Base):
     __tablename__ = "rooms"
 
@@ -190,26 +110,6 @@ class Room(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     floor: Mapped[str | None] = mapped_column(String(100), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -236,26 +136,6 @@ class RoomVideo(Base):
     status: Mapped[str] = mapped_column(String(50), default="pending_upload", nullable=False)
     duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     frame_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -294,26 +174,6 @@ class InventoryItem(Base):
     )
 
 
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
 class ComparableSale(Base):
     __tablename__ = "comparable_sales"
 
@@ -329,26 +189,6 @@ class ComparableSale(Base):
     price: Mapped[float] = mapped_column(Float, nullable=False)
     is_completed: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     url: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -372,26 +212,6 @@ class DispositionApproval(Base):
     disposition: Mapped[str] = mapped_column(String(50), nullable=False)
     approved_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -423,26 +243,6 @@ class MarketplaceListing(Base):
     )
 
 
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
 class BuyerInquiry(Base):
     __tablename__ = "buyer_inquiries"
 
@@ -457,26 +257,6 @@ class BuyerInquiry(Base):
     buyer_contact: Mapped[str] = mapped_column(String(255), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(50), default="open", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -505,26 +285,6 @@ class PickupSchedule(Base):
     )
 
 
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
 class ServiceProvider(Base):
     __tablename__ = "service_providers"
 
@@ -534,26 +294,6 @@ class ServiceProvider(Base):
     phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     service_area: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -583,26 +323,6 @@ class ProviderBooking(Base):
     )
 
 
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
 class FinancialEntry(Base):
     __tablename__ = "financial_entries"
 
@@ -617,26 +337,6 @@ class FinancialEntry(Base):
     recorded_by: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-
-
-class HarborLightDonation(Base):
-    __tablename__ = "harbor_light_donations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    property_address: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    seller_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    seller_phone: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    preferred_dates_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    items_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    total_estimated_value: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    confirmed_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -677,3 +377,4 @@ class HarborLightDonation(Base):
         default=lambda: datetime.now(UTC),
         nullable=False,
     )
+
