@@ -11,6 +11,7 @@ import {
   createListing,
   createProperty,
   createRoom,
+  deleteInventoryItem,
   listItems,
   listListings,
   listProperties,
@@ -1040,6 +1041,13 @@ export default function PortalPage() {
       itemsRef.current = next;
       return next;
     });
+    if (tokenRef.current && propertyRef.current) {
+      void deleteInventoryItem(
+        tokenRef.current,
+        propertyRef.current.id,
+        itemId
+      ).catch(() => {});
+    }
   }
 
   async function handleVerifyPrice(item: InventoryItem) {
@@ -2063,7 +2071,7 @@ export default function PortalPage() {
         "*"
       );
     }
-    schedulePostedPhotoCleanup(sellItems.map((i) => i.id));
+    // Server-side Celery task purges S3/R2 photos 5m after marketplace publish; keep UI thumbnails intact during active session
   }
 
   function schedulePostedPhotoCleanup(postedItemIds: number[]) {

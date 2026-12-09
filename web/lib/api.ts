@@ -148,6 +148,18 @@ export function updateInventoryItem(
   );
 }
 
+export function deleteInventoryItem(
+  token: string,
+  propertyId: number,
+  itemId: number
+) {
+  return apiFetch<void>(
+    `/properties/${propertyId}/items/${itemId}`,
+    { method: "DELETE" },
+    token
+  );
+}
+
 export function approveItem(token: string, propertyId: number, itemId: number, disposition: string) {
   return apiFetch(
     `/properties/${propertyId}/items/${itemId}/approve`,

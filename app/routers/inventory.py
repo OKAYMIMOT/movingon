@@ -166,6 +166,33 @@ def update_inventory_item(
     return item
 
 
+@router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_inventory_item(
+    property_id: int,
+    item_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_property_member(db, property_id, current_user.id)
+    item = db.scalar(
+        select(InventoryItem).where(
+            InventoryItem.id == item_id,
+            InventoryItem.property_id == property_id,
+        )
+    )
+    if item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    db.delete(item)
+    db.commit()
+    record_audit_log(
+        db,
+        action="inventory.delete",
+        resource_type="inventory_item",
+        user_id=current_user.id,
+        resource_id=str(item_id),
+    )
+
+
 class ItemPhotoUploadRequest(BaseModel):
     filename: str = "studio.png"
     content_type: str = "image/png"
