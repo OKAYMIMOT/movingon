@@ -1291,6 +1291,14 @@ export default function PortalPage() {
       itemsRef.current = next;
       return next;
     });
+    if (tokenRef.current && propertyRef.current && targetId < 1000000000) {
+      const tok = tokenRef.current;
+      const pid = propertyRef.current.id;
+      void compressForDbSync(dataUrl).then((compact) => {
+        if (!compact) return;
+        return updateInventoryItem(tok, pid, targetId, { image_url: compact }).catch(() => {});
+      });
+    }
     setRetakeItemId(null);
     stopCamera();
     goToStep("review");
@@ -2890,15 +2898,41 @@ export default function PortalPage() {
                 <h2 className="mo-h2">Review Detected Items</h2>
                 <p className="mo-muted">Choose what gets sold, kept by you, or left for junk pickup.</p>
               </div>
-              <button
-                className="mo-btn mo-btn-secondary"
-                onClick={() => {
-                  setStep("camera");
-                  void handleAllowCamera();
-                }}
-              >
-                Resume Scanning
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  className="mo-btn mo-btn-secondary"
+                  onClick={() => {
+                    goToStep("camera");
+                    void handleAllowCamera();
+                  }}
+                >
+                  Resume Scanning
+                </button>
+                {items.length > 0 && (
+                  <button
+                    type="button"
+                    className="mo-btn mo-btn-secondary"
+                    style={{ color: "#b91c1c" }}
+                    onClick={() => {
+                      const ids = items.map((i) => i.id);
+                      ids.forEach((id) => deletedIdsRef.current.add(id));
+                      setItems([]);
+                      itemsRef.current = [];
+                      if (tokenRef.current && propertyRef.current) {
+                        const tok = tokenRef.current;
+                        const pid = propertyRef.current.id;
+                        ids.forEach((id) => {
+                          if (id < 1000000000) {
+                            void deleteInventoryItem(tok, pid, id).catch(() => {});
+                          }
+                        });
+                      }
+                    }}
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
             </div>
 
             <ul className="mo-list">
