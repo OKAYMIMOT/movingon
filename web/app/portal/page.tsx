@@ -673,7 +673,7 @@ export default function PortalPage() {
             itemsRef.current = updated;
             return updated;
           });
-          // Compress studio photo (~35KB JPEG) and sync to cloud Postgres for fast reliable Phone -> Laptop display
+          // Compress studio photo (~35KB JPEG) and mark notes="studio_done" in Postgres so it is NEVER re-edited
           if (tokenRef.current && propertyRef.current) {
             const tok = tokenRef.current;
             const pid = propertyRef.current.id;
@@ -681,6 +681,7 @@ export default function PortalPage() {
               if (!compact) return;
               return updateInventoryItem(tok, pid, item.id, {
                 image_url: compact,
+                notes: "studio_done",
               }).catch(() => {});
             });
           }
@@ -699,13 +700,16 @@ export default function PortalPage() {
   useEffect(() => {
     if (step !== "review") return;
     let cancelled = false;
-    const queue = items.filter(
-      (i) =>
-        i.image_url &&
-        !deletedIdsRef.current.has(i.id) &&
-        (!studioProcessedIdsRef.current.has(i.id) ||
-          !priceCheckedIdsRef.current.has(i.id))
-    );
+    const queue = items.filter((i) => {
+      if (!i.image_url || deletedIdsRef.current.has(i.id)) return false;
+      const alreadyStudio =
+        studioProcessedIdsRef.current.has(i.id) ||
+        Boolean(i.notes?.includes("studio_done"));
+      if (alreadyStudio) {
+        studioProcessedIdsRef.current.add(i.id);
+      }
+      return !alreadyStudio || !priceCheckedIdsRef.current.has(i.id);
+    });
     if (queue.length === 0) return;
 
     let cursor = 0;
@@ -1297,7 +1301,10 @@ export default function PortalPage() {
       const pid = propertyRef.current.id;
       void compressForDbSync(dataUrl).then((compact) => {
         if (!compact) return;
-        return updateInventoryItem(tok, pid, targetId, { image_url: compact }).catch(() => {});
+        return updateInventoryItem(tok, pid, targetId, {
+          image_url: compact,
+          notes: "",
+        }).catch(() => {});
       });
     }
     setRetakeItemId(null);

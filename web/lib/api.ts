@@ -35,6 +35,7 @@ export interface InventoryItem {
   estimated_value: number | null;
   disposition: string;
   image_url?: string;
+  notes?: string | null;
 }
 
 export interface ClearanceReport {
@@ -139,6 +140,7 @@ export function updateInventoryItem(
     name?: string;
     estimated_value?: number | null;
     image_url?: string | null;
+    notes?: string | null;
   }
 ) {
   return apiFetch<InventoryItem>(
