@@ -87,6 +87,7 @@ export default function PortalPage() {
   // Listings, dates & junk removal state
   const [listings, setListings] = useState<MarketplaceListing[]>([]);
   const [connectedMarketplaces, setConnectedMarketplaces] = useState<string[]>([]);
+  const mpLoadedRef = useRef(false);
 
   // Restore saved marketplace connections across refreshes & relaunches
   useEffect(() => {
@@ -101,11 +102,13 @@ export default function PortalPage() {
       }
     } catch {
       // ignore storage errors
+    } finally {
+      mpLoadedRef.current = true;
     }
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !mpLoadedRef.current) return;
     try {
       window.localStorage.setItem(
         "movingon_connected_marketplaces",
