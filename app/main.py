@@ -9,6 +9,7 @@ from app.routers.auth import router as auth_router
 from app.routers.billing import router as billing_router
 from app.routers.finance import router as finance_router
 from app.routers.governance import router as governance_router
+from app.routers.harbor_light import router as harbor_light_router
 from app.routers.inventory import router as inventory_router
 from app.routers.listings import router as listings_router
 from app.routers.logistics import router as logistics_router
@@ -53,6 +54,7 @@ app.include_router(listings_router)
 app.include_router(logistics_router)
 app.include_router(finance_router)
 app.include_router(governance_router)
+app.include_router(harbor_light_router)
 app.include_router(admin_router)
 app.include_router(pilot_router)
 app.include_router(partners_router)
