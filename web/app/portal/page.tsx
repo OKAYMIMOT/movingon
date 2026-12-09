@@ -87,7 +87,21 @@ export default function PortalPage() {
   // Listings, dates & junk removal state
   const [listings, setListings] = useState<MarketplaceListing[]>([]);
   const [connectedMarketplaces, setConnectedMarketplaces] = useState<string[]>([]);
+  const [extensionReady, setExtensionReady] = useState(false);
   const mpLoadedRef = useRef(false);
+
+  // Detect MovingOn Auto-Poster Chrome Extension
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === "MOVINGON_EXTENSION_READY") {
+        setExtensionReady(true);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    window.postMessage({ type: "MOVINGON_PING_EXTENSION" }, "*");
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   // Restore saved marketplace connections across refreshes & relaunches
   useEffect(() => {
@@ -1872,6 +1886,25 @@ export default function PortalPage() {
     }
     setListings(postedListings);
     setOrdersPlaced(true);
+    // Trigger MovingOn Chrome Extension to auto-open & auto-fill each connected marketplace tab
+    if (typeof window !== "undefined" && postedListings.length > 0) {
+      const itemMap = new Map(sellItems.map((it) => [it.id, it]));
+      window.postMessage(
+        {
+          type: "MOVINGON_POST_LISTINGS",
+          autoSubmit: false,
+          listings: postedListings.map((l) => ({
+            platform: l.platform,
+            title: l.title,
+            description: l.description,
+            price: l.price,
+            condition: itemMap.get(l.item_id)?.condition || "good",
+            imageUrl: itemMap.get(l.item_id)?.image_url || "",
+          })),
+        },
+        "*"
+      );
+    }
     schedulePostedPhotoCleanup(sellItems.map((i) => i.id));
   }
 
@@ -2830,6 +2863,14 @@ export default function PortalPage() {
               <span className="mo-muted" style={{ fontWeight: 600, color: "#111111" }}>
                 Connect Marketplaces:
               </span>
+              {extensionReady && (
+                <span
+                  className="mo-tag"
+                  style={{ background: "#dcfce7", color: "#15803d", fontSize: 11 }}
+                >
+                  ✓ Auto-Poster Active
+                </span>
+              )}
               {[
                 { name: "Facebook Marketplace", url: "https://www.facebook.com/marketplace/" },
                 { name: "Craigslist", url: "https://post.craigslist.org/" },

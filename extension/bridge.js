@@ -1,0 +1,31 @@
+// Bridge between MovingOn web app and MovingOn Chrome Extension
+window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, "*");
+
+window.addEventListener("message", (event) => {
+  if (event.source !== window || !event.data) return;
+
+  if (event.data.type === "MOVINGON_PING_EXTENSION") {
+    window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, "*");
+    return;
+  }
+
+  if (event.data.type === "MOVINGON_POST_LISTINGS" && Array.isArray(event.data.listings)) {
+    chrome.runtime.sendMessage(
+      {
+        type: "START_AUTO_POST_BATCH",
+        listings: event.data.listings,
+        autoSubmit: Boolean(event.data.autoSubmit),
+      },
+      (response) => {
+        window.postMessage(
+          {
+            type: "MOVINGON_POST_LISTINGS_ACK",
+            ok: Boolean(response?.ok),
+            count: response?.count ?? 0,
+          },
+          "*"
+        );
+      }
+    );
+  }
+});

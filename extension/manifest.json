@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "MovingOn Auto-Poster",
+  "version": "1.0.0",
+  "description": "Automatically fills and publishes your MovingOn estate sale listings to Facebook Marketplace, Craigslist, OfferUp, Mercari, Poshmark, Nextdoor, and eBay.",
+  "permissions": ["tabs", "storage", "scripting"],
+  "host_permissions": [
+    "https://movingon-nine.vercel.app/*",
+    "http://localhost:3001/*",
+    "https://www.facebook.com/*",
+    "https://*.craigslist.org/*",
+    "https://offerup.com/*",
+    "https://www.mercari.com/*",
+    "https://poshmark.com/*",
+    "https://nextdoor.com/*",
+    "https://www.ebay.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MovingOn Auto-Poster"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://movingon-nine.vercel.app/*",
+        "http://localhost:3001/*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
