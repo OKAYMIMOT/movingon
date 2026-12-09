@@ -1,4 +1,7 @@
+import os
+
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers.admin import router as admin_router
@@ -26,6 +29,20 @@ if settings.sentry_dsn:
         pass
 
 app = FastAPI(title="MovingOn API", version="0.1.0")
+
+_cors_env = os.getenv(
+    "CORS_ORIGINS",
+    "https://movingon-nine.vercel.app,http://localhost:3000,http://localhost:3001",
+)
+_allowed_origins = [o.strip() for o in _cors_env.split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(auth_router)
 app.include_router(billing_router)
 app.include_router(properties_router)
