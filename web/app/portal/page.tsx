@@ -1744,7 +1744,15 @@ export default function PortalPage() {
         ]);
         if (existingItems.length > 0) setItems(existingItems);
         setListings(existingListings);
-        setProviders(provs);
+        setProviders(
+          provs.length > 0
+            ? provs
+            : [
+                { id: 1, name: "1-800-GOT-JUNK? Local Crew", service_type: "junk_removal", contact_email: "dispatch@1800gotjunk.local" },
+                { id: 2, name: "Junk King — Local Hauling", service_type: "junk_removal", contact_email: "schedule@junkking.local" },
+                { id: 3, name: "College Hunks Hauling Junk", service_type: "junk_removal", contact_email: "pickup@collegehunks.local" },
+              ]
+        );
       }
       setShowCameraModal(true);
       setStep("camera");
