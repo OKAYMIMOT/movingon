@@ -1,11 +1,13 @@
+import threading
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, record_audit_log
-from app.db import get_db
-from app.models import MarketplaceListing, User
+from app.db import SessionLocal, get_db
+from app.models import InventoryItem, MarketplaceListing, User
 from app.routers.properties import _require_property_member
 from app.routers.valuations import _require_item
 from app.worker import publish_listing_to_marketplace
@@ -79,6 +81,25 @@ def create_listing(
     return listing
 
 
+def _purge_item_photo_after_publish(item_id: int) -> None:
+    """Purge stored photo data (Postgres image_url + S3/R2 object) 5 mins after publish."""
+    from app.storage import delete_object_by_url
+
+    db = SessionLocal()
+    try:
+        item = db.scalar(select(InventoryItem).where(InventoryItem.id == item_id))
+        if item is None or not item.image_url:
+            return
+        if item.image_url.startswith("http"):
+            delete_object_by_url(item.image_url)
+        item.image_url = None
+        db.commit()
+    except Exception:
+        pass
+    finally:
+        db.close()
+
+
 @router.post("/listings/{listing_id}/publish", response_model=ListingResponse)
 def publish_listing(
     property_id: int,
@@ -99,7 +120,16 @@ def publish_listing(
     listing.status = "published"
     db.commit()
     db.refresh(listing)
-    publish_listing_to_marketplace.delay(listing.id)
+    try:
+        publish_listing_to_marketplace.delay(listing.id)
+    except Exception:
+        pass
+
+    # Works on Render Free Plan (no Celery/Redis required): purge stored photo 5 mins after publish
+    if listing.item_id is not None:
+        timer = threading.Timer(300.0, _purge_item_photo_after_publish, args=[listing.item_id])
+        timer.daemon = True
+        timer.start()
 
     record_audit_log(
         db,
