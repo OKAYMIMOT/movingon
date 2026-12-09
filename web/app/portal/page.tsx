@@ -3215,7 +3215,7 @@ export default function PortalPage() {
                           </div>
                         </div>
                       </div>
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <span className="mo-tag">
                           {posted
                             ? posted.status
@@ -3227,6 +3227,14 @@ export default function PortalPage() {
                             ? "Studio Ready"
                             : "Ready to post"}
                         </span>
+                        <button
+                          type="button"
+                          className="mo-btn mo-btn-secondary"
+                          style={{ padding: "6px 12px", fontSize: 12 }}
+                          onClick={() => setPreviewItemId(item.id)}
+                        >
+                          View Listing
+                        </button>
                       </div>
                     </li>
                   );
