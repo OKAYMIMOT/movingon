@@ -6,6 +6,17 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-09 - Rate Limiting, Donate Disposition & Pickup Notifications
+* **Accomplished**:
+  - **API Rate Limiting (`web/lib/rateLimit.ts`, `web/app/api/identify/route.ts`, `web/app/api/enhance-photo/route.ts`, `web/app/api/price-check/route.ts`)**: Added sliding-window IP rate limiter (`429` + `Retry-After` headers) protecting `/api/identify` (60/min), `/api/enhance-photo` (40/min), and `/api/price-check` (40/min).
+  - **Page 2 `Donate` Disposition (`web/app/portal/page.tsx`)**: Added `"donate"` (`Donate`) alongside `Sell`, `Keep`, and `Junk` in the Step 2 disposition selector and Postgres sync poller.
+  - **Email & SMS Pickup Notifications (`web/lib/notifications.ts`, `web/app/api/marketplace-reply/route.ts`, `web/app/portal/page.tsx`)**: Wired Resend Email + Twilio SMS alerts when `pickupConfirmed: true`, routed to the seller's account email/phone; added required phone number field to the Create Account form; configured `RESEND_API_KEY` and `TWILIO_*` env vars in Vercel and redeployed.
+  - **README Sync (`README.md`)**: Updated `README.md` to reflect live Vercel + Render production deployment.
+* **Current State**: `main` (`9453efe`) is live on **Vercel** (`https://movingon-nine.vercel.app`) and **Render** (`https://movingon-api.onrender.com`).
+* **Next Steps**:
+  1. Build out the **Harbor Light Project** donation section on Step 3 (one-click pickup scheduling + tax-deductible receipt PDF).
+  2. Enable 2FA on Vercel, Render, and GitHub accounts and upgrade Twilio when ready for public SMS.
+
 ## 2026-12-08 - Late Session Wrap-up (Chrome Auto-Poster Extension, Live Phone↔Desktop Sync & Final Polish)
 * **Accomplished**:
   - **MovingOn Auto-Poster Chrome Extension (`extension/` + synced to `C:\Users\miles\Downloads\MovingOn-Auto-Poster`)**: Built Manifest V3 extension with minimalist obsidian/alabaster `M` monogram icons (`icon16/48/128.png`), `document_start` DOM handshake, single-tab sequential 3-step Facebook Marketplace auto-publisher (photo upload, Title/Price/Category/Condition/Description, **Door pickup**, **Publish**, auto-return to MovingOn tab), scrollbar/transition CSS lock to stop Facebook preview shaking, and automated **Unlist All Posts** (`extension/unlist.js`).
