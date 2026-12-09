@@ -1919,6 +1919,7 @@ export default function PortalPage() {
             description: l.description,
             price: l.price,
             condition: itemMap.get(l.item_id)?.condition || "good",
+            category: itemMap.get(l.item_id)?.category || "Miscellaneous",
             imageUrl: itemMap.get(l.item_id)?.image_url || "",
           })),
         },

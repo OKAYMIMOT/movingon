@@ -8,46 +8,77 @@ const MARKETPLACE_URLS = {
   "eBay": "https://www.ebay.com/sl/sell",
 };
 
-const pendingTabJobs = new Map();
+let jobQueue = [];
+let activeTabId = null;
+let activeJob = null;
+let jobWatchdog = null;
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+function startNextJob() {
+  if (jobWatchdog) {
+    clearTimeout(jobWatchdog);
+    jobWatchdog = null;
+  }
+  if (jobQueue.length === 0) {
+    activeTabId = null;
+    activeJob = null;
+    return;
+  }
+  activeJob = jobQueue.shift();
+  const targetUrl =
+    MARKETPLACE_URLS[activeJob.platform] || MARKETPLACE_URLS["Facebook Marketplace"];
+
+  chrome.tabs.create({ url: targetUrl, active: true }, (tab) => {
+    if (!tab?.id) {
+      startNextJob();
+      return;
+    }
+    activeTabId = tab.id;
+    // Safety watchdog: if a single listing takes >55s, advance to the next one
+    jobWatchdog = setTimeout(() => {
+      startNextJob();
+    }, 55_000);
+  });
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "START_AUTO_POST_BATCH" && Array.isArray(msg.listings)) {
-    const listings = msg.listings;
-    const autoSubmit = Boolean(msg.autoSubmit);
+    const listings = msg.listings.map((item, idx) => ({
+      ...item,
+      batchIndex: idx + 1,
+      batchTotal: msg.listings.length,
+      autoSubmit: true,
+    }));
     chrome.storage.local.set({
       movingon_last_batch_count: listings.length,
       movingon_last_batch_at: Date.now(),
     });
-
-    // Open each listing tab staggered slightly so Chrome stays responsive
-    listings.forEach((job, idx) => {
-      const targetUrl =
-        MARKETPLACE_URLS[job.platform] || MARKETPLACE_URLS["Facebook Marketplace"];
-      setTimeout(() => {
-        chrome.tabs.create({ url: targetUrl, active: idx === 0 }, (tab) => {
-          if (tab?.id) {
-            pendingTabJobs.set(tab.id, { ...job, autoSubmit });
-          }
-        });
-      }, idx * 900);
-    });
-
+    jobQueue = listings;
+    startNextJob();
     sendResponse({ ok: true, count: listings.length });
     return true;
   }
 
   if (msg?.type === "GET_JOB_FOR_TAB") {
-    const tabId = _sender?.tab?.id;
-    const job = tabId ? pendingTabJobs.get(tabId) || null : null;
+    const tabId = sender?.tab?.id;
+    const job = tabId && tabId === activeTabId ? activeJob : null;
     sendResponse({ job });
+    return true;
+  }
+
+  if (msg?.type === "JOB_PUBLISHED") {
+    const tabId = sender?.tab?.id;
+    if (tabId && tabId === activeTabId) {
+      // Advance sequentially to the next item in the batch
+      setTimeout(() => startNextJob(), 1500);
+    }
+    sendResponse({ ok: true });
     return true;
   }
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status !== "complete") return;
-  const job = pendingTabJobs.get(tabId);
-  if (!job) return;
+  if (tabId !== activeTabId || !activeJob) return;
 
   chrome.scripting
     .executeScript({
@@ -60,5 +91,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  pendingTabJobs.delete(tabId);
+  if (tabId === activeTabId) {
+    activeTabId = null;
+    activeJob = null;
+    if (jobQueue.length > 0) {
+      startNextJob();
+    }
+  }
 });
