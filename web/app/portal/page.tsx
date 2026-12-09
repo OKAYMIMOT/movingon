@@ -35,6 +35,7 @@ export default function PortalPage() {
   // Auth / Onboarding fields
   const [address, setAddress] = useState("");
   const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -1996,6 +1997,9 @@ export default function PortalPage() {
           return;
         }
         await register(email, fullName, password);
+        if (phone.trim()) {
+          localStorage.setItem("movingon_user_phone", phone.trim());
+        }
       }
       const res = await login(email, password);
       setToken(res.access_token);
@@ -2275,6 +2279,14 @@ export default function PortalPage() {
                   placeholder="First and last name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
+                  required
+                />
+                <input
+                  className="mo-input"
+                  type="tel"
+                  placeholder="Phone number (for pickup alerts)"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
                   required
                 />
               </>
