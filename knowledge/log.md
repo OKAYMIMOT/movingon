@@ -13,7 +13,8 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
   - **Email & SMS Pickup Notifications (`web/lib/notifications.ts`, `web/app/api/marketplace-reply/route.ts`, `web/app/portal/page.tsx`)**: Wired Resend Email + Twilio SMS alerts when `pickupConfirmed: true`, routed to the seller's account email/phone; added required phone number field to the Create Account form; configured `RESEND_API_KEY` and `TWILIO_*` env vars in Vercel and redeployed.
   - **README Sync (`README.md`)**: Updated `README.md` to reflect live Vercel + Render production deployment.
   - **Harbor Light Project Integration (`app/models.py`, `migrations/versions/0013_harbor_light_donations.py`, `app/routers/harbor_light.py`, `web/app/api/harbor-light/route.ts`, `web/app/portal/page.tsx`, `web/app/partners/page.tsx`)**: Added Step 3 *4. Donate to Harbor Light Project* card (pickup scheduling + Tax-Deductible Receipt PDF + Zero-Waste Estate Mode `Off/7d/14d`), `/partners` Donation Intake Queue, and permanent Render PostgreSQL persistence.
-* **Current State**: `main` (`4229c2a`) is deploying to **Vercel** (`https://movingon-nine.vercel.app`) and **Render** (`https://movingon-api.onrender.com`).
+  - **Browser Tab Favicon & Apple Touch Icon (`web/app/icon.svg`, `web/app/apple-icon.png`)**: Added a custom sage-green (`#315c4b`) & warm-cream (`#f7f5f0`) home-and-path SVG favicon (`596ab22`) matching the start page palette, plus `apple-icon.png` (`d470298`).
+* **Current State**: `main` (`596ab22`) is deployed to **Vercel** (`https://movingon-nine.vercel.app`) and **Render** (`https://movingon-api.onrender.com`).
 * **Next Steps**:
   1. Enable 2FA on Vercel, Render, and GitHub accounts (and optionally set `HARBOR_LIGHT_EMAIL` in Vercel).
 
