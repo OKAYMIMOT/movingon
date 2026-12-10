@@ -934,16 +934,11 @@ export default function PortalPage() {
           description?: string;
         };
         if (data.description || data.title) {
-          const rawTitle = (data.title || "").trim();
           const baseName = (item.name || "").trim();
-          const brandWord = baseName.split(/\s+/)[0]?.toLowerCase() || "";
-          const keepsBrand =
-            rawTitle.length >= baseName.length &&
-            (!brandWord || rawTitle.toLowerCase().includes(brandWord));
           setPolishedListings((prev) => ({
             ...prev,
             [item.id]: {
-              title: keepsBrand ? rawTitle : baseName,
+              title: baseName,
               description: data.description || `${baseName} — ${item.condition} condition`,
             },
           }));
@@ -3714,6 +3709,29 @@ export default function PortalPage() {
                         >
                           View Listing
                         </button>
+                        {posted && (
+                          <button
+                            type="button"
+                            className="mo-btn mo-btn-secondary"
+                            style={{ padding: "6px 10px", fontSize: 12, color: "#b91c1c" }}
+                            onClick={() => {
+                              const titleToUnlist = posted.title || readyTitle;
+                              if (typeof window !== "undefined" && titleToUnlist) {
+                                window.postMessage(
+                                  { type: "MOVINGON_UNLIST_LISTINGS", titles: [titleToUnlist] },
+                                  "*"
+                                );
+                              }
+                              setListings((prev) => {
+                                const next = prev.filter((l) => l.item_id !== item.id);
+                                if (next.length === 0) setOrdersPlaced(false);
+                                return next;
+                              });
+                            }}
+                          >
+                            Unlist
+                          </button>
+                        )}
                       </div>
                     </li>
                   );

@@ -525,7 +525,8 @@
   let clickedPublish = false;
   const alreadyPublish = findEnabledButtonByText(["publish"]);
   if (alreadyPublish) {
-    alreadyPublish.click();
+    alreadyPublish.scrollIntoView({ block: "center" });
+    clickReactElement(alreadyPublish);
     clickedPublish = true;
   } else {
     const clickedNext2 = await waitForAndClick(["next"], 6000);
@@ -533,11 +534,6 @@
       await sleep(750);
     }
     clickedPublish = await waitForAndClick(["publish"], 12000);
-  }
-
-  if (!clickedPublish) {
-    showPill(`${progressPrefix}⚠ Review & click Publish`, false);
-    return;
   }
 
   // Wait for Facebook's publish mutation to complete (URL leaves /create or up to 6s)
@@ -548,16 +544,34 @@
   ) {
     await sleep(300);
   }
+
+  // If still on /marketplace/create, retry clicking Publish once more
   if (window.location.pathname.includes("/marketplace/create")) {
-    showPill(`${progressPrefix}⚠ Review & click Publish`, false);
-    return;
+    const retryPub = findEnabledButtonByText(["publish"]);
+    if (retryPub) {
+      retryPub.scrollIntoView({ block: "center" });
+      clickReactElement(retryPub);
+      clickedPublish = true;
+      const retryStart = Date.now();
+      while (
+        Date.now() - retryStart < 5000 &&
+        window.location.pathname.includes("/marketplace/create")
+      ) {
+        await sleep(300);
+      }
+    }
   }
+
   await sleep(600);
+  const stillOnCreate = window.location.pathname.includes("/marketplace/create");
   showPill(
-    job.batchIndex < job.batchTotal
-      ? `${progressPrefix}✓ Published! Next...`
-      : `${progressPrefix}✓ All ${job.batchTotal} published!`,
-    true
+    stillOnCreate
+      ? `${progressPrefix}⚠ Continuing to next listing...`
+      : job.batchIndex < job.batchTotal
+        ? `${progressPrefix}✓ Published! Next...`
+        : `${progressPrefix}✓ All ${job.batchTotal} published!`,
+    !stillOnCreate
   );
-  chrome.runtime.sendMessage({ type: "JOB_PUBLISHED", jobId: job.jobId });
+  // Always notify background so the batch loop continues until every selected item is processed
+  chrome.runtime.sendMessage({ type: "JOB_PUBLISHED", jobId: job.jobId, ok: !stillOnCreate });
 })();

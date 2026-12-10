@@ -68,6 +68,38 @@ function tryInjectAutofill(tabId, url) {
     });
 }
 
+function returnToMovingOnTab() {
+  const focusTab = (tab) => {
+    if (!tab?.id) return;
+    chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+    if (tab.windowId !== undefined) {
+      chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    }
+  };
+
+  if (movingOnTabId !== null) {
+    chrome.tabs.get(movingOnTabId, (tab) => {
+      if (!chrome.runtime.lastError && tab) {
+        focusTab(tab);
+      } else {
+        chrome.tabs.query(
+          { url: ["https://movingon-nine.vercel.app/*", "https://*.vercel.app/*", "http://localhost:3000/*"] },
+          (tabs) => {
+            if (tabs?.[0]) focusTab(tabs[0]);
+          }
+        );
+      }
+    });
+  } else {
+    chrome.tabs.query(
+      { url: ["https://movingon-nine.vercel.app/*", "https://*.vercel.app/*", "http://localhost:3000/*"] },
+      (tabs) => {
+        if (tabs?.[0]) focusTab(tabs[0]);
+      }
+    );
+  }
+}
+
 function startNextJob() {
   if (jobWatchdog) {
     clearTimeout(jobWatchdog);
@@ -77,9 +109,7 @@ function startNextJob() {
     activeJob = null;
     startedJobId = null;
     // Automatically return focus to the MovingOn tab once all listings are published
-    if (movingOnTabId !== null) {
-      chrome.tabs.update(movingOnTabId, { active: true }).catch(() => {});
-    }
+    returnToMovingOnTab();
     return;
   }
 
