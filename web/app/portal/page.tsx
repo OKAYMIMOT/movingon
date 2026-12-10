@@ -2688,19 +2688,22 @@ export default function PortalPage() {
               ? `Step 2 of 3 · Review & Organize (${items.length} items)`
               : "Step 3 of 3 · List & Schedule Pickups"}
         </span>
-        <button
-          type="button"
-          className="mo-btn mo-btn-primary"
-          disabled={step === "schedule"}
-          style={{ padding: "7px 14px", fontSize: 12 }}
-          onClick={() => {
-            stopCamera();
-            setRetakeItemId(null);
-            goToStep(step === "camera" ? "review" : "schedule");
-          }}
-        >
-          {step === "camera" ? "Next: Choose →" : "Next: Orders →"}
-        </button>
+        {step === "schedule" ? (
+          <div style={{ width: 120 }} aria-hidden="true" />
+        ) : (
+          <button
+            type="button"
+            className="mo-btn mo-btn-primary"
+            style={{ padding: "7px 14px", fontSize: 12 }}
+            onClick={() => {
+              stopCamera();
+              setRetakeItemId(null);
+              goToStep(step === "camera" ? "review" : "schedule");
+            }}
+          >
+            {step === "camera" ? "Next: Choose →" : "Next: Orders →"}
+          </button>
+        )}
       </div>
 
       {error && <div className="mo-error">{error}</div>}
