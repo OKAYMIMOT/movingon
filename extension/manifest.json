@@ -6,6 +6,8 @@
   "permissions": ["tabs", "storage", "scripting"],
   "host_permissions": [
     "https://movingon-nine.vercel.app/*",
+    "https://*.vercel.app/*",
+    "http://localhost:3000/*",
     "http://localhost:3001/*",
     "https://www.facebook.com/*",
     "https://*.craigslist.org/*",
@@ -36,6 +38,8 @@
     {
       "matches": [
         "https://movingon-nine.vercel.app/*",
+        "https://*.vercel.app/*",
+        "http://localhost:3000/*",
         "http://localhost:3001/*"
       ],
       "js": ["bridge.js"],

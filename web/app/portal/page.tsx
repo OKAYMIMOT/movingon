@@ -1281,7 +1281,10 @@ export default function PortalPage() {
         : isSell
           ? "No items marked for Sell."
           : "No items marked for Junk Pickup.";
-    const totalDonationValue = list.reduce((sum, i) => sum + (Number(i.estimated_value) || 0), 0);
+    const totalValue = list.reduce(
+      (sum, i) => sum + (Number(i.estimated_value) || 0) * (i.quantity ?? 1),
+      0
+    );
     const today = new Date().toLocaleDateString();
     const escapeHtml = (s: string) =>
       s
@@ -1290,23 +1293,36 @@ export default function PortalPage() {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
 
+    const showPriceCol = isDonate || isSell;
     const rowsHtml =
       list.length === 0
         ? `<p style="color:#666;font-size:13px;">${emptyMsg}</p>`
-        : `<table><thead><tr><th>Item</th><th>Category</th><th>Condition</th>${
-            isDonate ? "<th>Est. Fair Market Value</th>" : ""
+        : `<table><thead><tr><th style="width:68px;">Photo</th><th>Item</th><th>Category</th><th>Condition</th>${
+            showPriceCol ? `<th style="text-align:right;">${isSell ? "Price" : "Est. Value"}</th>` : ""
           }</tr></thead><tbody>${list
-            .map(
-              (i) =>
-                `<tr><td><strong>${escapeHtml(i.name)}</strong></td><td>${escapeHtml(
-                  i.category || "General"
-                )}</td><td>${escapeHtml(i.condition)}</td>${
-                  isDonate ? `<td>$${Number(i.estimated_value) || 0}</td>` : ""
-                }</tr>`
-            )
+            .map((i) => {
+              const qtyLabel = (i.quantity ?? 1) > 1 ? ` <span class="qty">×${i.quantity}</span>` : "";
+              const photoHtml = i.image_url
+                ? `<img src="${i.image_url}" alt="${escapeHtml(i.name)}" class="thumb" />`
+                : `<div class="thumb-empty">No photo</div>`;
+              const val = Math.max(5, Math.round((Number(i.estimated_value) || 0) / 5) * 5);
+              return `<tr>
+                <td>${photoHtml}</td>
+                <td><strong>${escapeHtml(i.name)}</strong>${qtyLabel}</td>
+                <td>${escapeHtml(i.category || "General")}</td>
+                <td>${escapeHtml(i.condition)}</td>
+                ${showPriceCol ? `<td style="text-align:right;font-weight:600;">$${val}</td>` : ""}
+              </tr>`;
+            })
             .join("")}</tbody></table>${
-            isDonate
-              ? `<p style="margin-top:16px;font-size:14px;"><strong>Total Estimated Fair Market Value: $${totalDonationValue}</strong></p><p style="color:#555;font-size:12px;">Nonprofit Recipient: Harbor Light Project · 501(c)(3) Estate Donation</p>`
+            showPriceCol
+              ? `<div class="summary-bar"><span>${
+                  isDonate ? "Total Estimated Fair Market Value" : "Total Listed Value"
+                }</span><strong>$${totalValue}</strong></div>${
+                  isDonate
+                    ? `<p style="color:#555;font-size:12px;margin-top:8px;">Nonprofit Recipient: Harbor Light Project · 501(c)(3) Estate Donation</p>`
+                    : ""
+                }`
               : ""
           }`;
 
@@ -1316,20 +1332,30 @@ export default function PortalPage() {
   <meta charset="utf-8" />
   <title>MovingOn — ${escapeHtml(title)}</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111; padding: 28px; max-width: 760px; margin: 0 auto; }
-    h1 { font-size: 22px; margin: 0 0 4px; }
-    .meta { color: #555; font-size: 13px; margin-bottom: 24px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 13px; }
-    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eee; }
-    th { color: #555; font-weight: 600; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111; padding: 32px; max-width: 820px; margin: 0 auto; background: #fff; }
+    .header { border-bottom: 2px solid #111; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+    h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.01em; }
+    .meta { color: #555; font-size: 12.5px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 13px; }
+    tr { page-break-inside: avoid; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: middle; }
+    th { color: #4b5563; font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; background: #f9fafb; }
+    .thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid #e5e7eb; display: block; }
+    .thumb-empty { width: 56px; height: 56px; border-radius: 8px; background: #f3f4f6; color: #9ca3af; font-size: 10px; display: flex; align-items: center; justify-content: center; text-align: center; }
+    .qty { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: #f3f4f6; font-size: 11px; font-weight: 600; color: #374151; }
+    .summary-bar { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 14px; }
     @media print { body { padding: 12px; } }
   </style>
 </head>
 <body>
-  <h1>MovingOn — ${escapeHtml(title)} (${list.length})</h1>
-  <div class="meta">Property: ${escapeHtml(
-    property?.address || "My Property"
-  )} &middot; Generated ${escapeHtml(today)}</div>
+  <div class="header">
+    <div>
+      <h1>MovingOn — ${escapeHtml(title)}</h1>
+      <div class="meta">${escapeHtml(property?.address || "My Property")}</div>
+    </div>
+    <div class="meta">${list.length} item${list.length === 1 ? "" : "s"} &middot; ${escapeHtml(today)}</div>
+  </div>
   ${rowsHtml}
 </body>
 </html>`;
@@ -2172,6 +2198,15 @@ export default function PortalPage() {
 
   async function handlePlaceAllOrders() {
     if (ordersLoading) return;
+    if (
+      selectedDates.length === 0 ||
+      !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
+    ) {
+      setError(
+        "Please select at least one available pickup date and time window in Section 2 before posting your listings."
+      );
+      return;
+    }
     setError(null);
     setOrdersLoading(true);
     try {
@@ -2235,26 +2270,49 @@ export default function PortalPage() {
       }
     }
     setListings(postedListings);
-    setOrdersPlaced(true);
-    // Trigger MovingOn Chrome Extension to auto-open & auto-fill each connected marketplace tab
+    // Trigger MovingOn Chrome Extension and WAIT for ack before marking as published
     if (typeof window !== "undefined" && postedListings.length > 0) {
       const itemMap = new Map(sellItems.map((it) => [it.id, it]));
-      window.postMessage(
-        {
-          type: "MOVINGON_POST_LISTINGS",
-          autoSubmit: false,
-          listings: postedListings.map((l) => ({
-            platform: l.platform,
-            title: l.title,
-            description: l.description,
-            price: l.price,
-            condition: itemMap.get(l.item_id)?.condition || "good",
-            category: itemMap.get(l.item_id)?.category || "Miscellaneous",
-            imageUrl: itemMap.get(l.item_id)?.image_url || "",
-          })),
-        },
-        "*"
-      );
+      const acked = await new Promise<boolean>((resolve) => {
+        let settled = false;
+        const onAck = (e: MessageEvent) => {
+          if (e.source === window && e.data?.type === "MOVINGON_POST_LISTINGS_ACK") {
+            settled = true;
+            window.removeEventListener("message", onAck);
+            resolve(Boolean(e.data.ok));
+          }
+        };
+        window.addEventListener("message", onAck);
+        window.postMessage(
+          {
+            type: "MOVINGON_POST_LISTINGS",
+            autoSubmit: true,
+            listings: postedListings.map((l) => ({
+              platform: l.platform,
+              title: l.title,
+              description: l.description,
+              price: l.price,
+              condition: itemMap.get(l.item_id)?.condition || "good",
+              category: itemMap.get(l.item_id)?.category || "Miscellaneous",
+              imageUrl: itemMap.get(l.item_id)?.image_url || "",
+            })),
+          },
+          "*"
+        );
+        window.setTimeout(() => {
+          if (!settled) {
+            window.removeEventListener("message", onAck);
+            resolve(false);
+          }
+        }, 2500);
+      });
+      if (!acked) {
+        setError(
+          "MovingOn Chrome Extension did not respond. Please reload the MovingOn extension in chrome://extensions, refresh this page, and click Post All Listings again."
+        );
+        return;
+      }
+      setOrdersPlaced(true);
     }
     // Server-side Celery task purges S3/R2 photos 5m after marketplace publish; keep UI thumbnails intact during active session
     } finally {
@@ -3334,10 +3392,29 @@ export default function PortalPage() {
                 <button
                   className={`mo-btn mo-btn-primary${ordersLoading ? " is-loading" : ""}`}
                   onClick={handlePlaceAllOrders}
-                  disabled={ordersLoading || ordersPlaced || items.filter((i) => i.disposition === "sell").length === 0}
+                  disabled={
+                    ordersLoading ||
+                    ordersPlaced ||
+                    items.filter((i) => i.disposition === "sell").length === 0 ||
+                    selectedDates.length === 0 ||
+                    !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
+                  }
+                  title={
+                    selectedDates.length === 0 ||
+                    !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
+                      ? "Select at least one pickup date and time window in Section 2 first"
+                      : undefined
+                  }
                 >
                   {ordersLoading ? "Listing..." : ordersPlaced ? "✓ Listed" : "Post All Listings"}
                 </button>
+                {(selectedDates.length === 0 ||
+                  !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))) &&
+                  !ordersPlaced && (
+                  <span style={{ fontSize: 12, color: "#b45309", alignSelf: "center" }}>
+                    Select pickup dates &amp; time in Section 2 to enable posting
+                  </span>
+                )}
                 {ordersPlaced && (
                   <button
                     type="button"
@@ -3654,7 +3731,7 @@ export default function PortalPage() {
                         <a href={`tel:${phone.replace(/[^0-9]/g, "")}`} style={{ color: "#111111" }}>
                           {phone}
                         </a>{" "}
-                        · Available {selectedDates.join(", ") || "on selected dates"}
+                        · Call or book to confirm availability
                       </div>
                     </div>
                     <button
@@ -3808,34 +3885,34 @@ export default function PortalPage() {
               <button
                 type="button"
                 className="mo-btn mo-btn-secondary"
-                style={{ flex: 1, minWidth: 160 }}
+                style={{ flex: 1, minWidth: 160, lineHeight: 1.3 }}
                 onClick={() => handleDownloadDispositionPdf("keep")}
               >
-                Download Keep Items PDF
+                Download Keep Items<br />PDF
               </button>
               <button
                 type="button"
                 className="mo-btn mo-btn-secondary"
-                style={{ flex: 1, minWidth: 160 }}
+                style={{ flex: 1, minWidth: 160, lineHeight: 1.3 }}
                 onClick={() => handleDownloadDispositionPdf("sell")}
               >
-                Download Sell List PDF
+                Download Sell Items List<br />PDF
               </button>
               <button
                 type="button"
                 className="mo-btn mo-btn-secondary"
-                style={{ flex: 1, minWidth: 160 }}
+                style={{ flex: 1, minWidth: 160, lineHeight: 1.3 }}
                 onClick={() => handleDownloadDispositionPdf("donate")}
               >
-                Download Donate List PDF
+                Download Donate List<br />PDF
               </button>
               <button
                 type="button"
                 className="mo-btn mo-btn-secondary"
-                style={{ flex: 1, minWidth: 160 }}
+                style={{ flex: 1, minWidth: 160, lineHeight: 1.3 }}
                 onClick={() => handleDownloadDispositionPdf("remove")}
               >
-                Download Junk Pickup PDF
+                Download Junk Pickup<br />PDF
               </button>
             </div>
           </div>
