@@ -264,13 +264,30 @@
       }
 
       if (matchedEl) {
+        // Primary: invoke Facebook's React onClick/onPress + DOM click in MAIN world
+        await new Promise((resolve) => {
+          try {
+            chrome.runtime.sendMessage(
+              { type: "SELECT_FB_DROPDOWN_OPTION", targets: normalizedTargets },
+              resolve
+            );
+          } catch {
+            resolve(null);
+          }
+        });
+        await sleep(400);
+        const afterMain = normalizeDropdownText(findTrigger()?.textContent || "");
+        if (normalizedTargets.some((t) => afterMain.includes(t))) {
+          return true;
+        }
+
+        // Secondary: isolated-world click fallback
         clickReactElement(matchedEl);
         await sleep(350);
         const updatedText = normalizeDropdownText(findTrigger()?.textContent || "");
         if (normalizedTargets.some((t) => updatedText.includes(t))) {
           return true;
         }
-        // Also try native .click() directly on the element and its first child span
         matchedEl.click();
         const innerSpan = matchedEl.querySelector("span");
         if (innerSpan) clickReactElement(innerSpan);
@@ -473,13 +490,17 @@
     return;
   }
 
-  // Wait for Facebook's publish mutation to complete (URL leaves /create or up to 5s)
+  // Wait for Facebook's publish mutation to complete (URL leaves /create or up to 6s)
   const publishStart = Date.now();
   while (
-    Date.now() - publishStart < 5000 &&
+    Date.now() - publishStart < 6000 &&
     window.location.pathname.includes("/marketplace/create")
   ) {
     await sleep(300);
+  }
+  if (window.location.pathname.includes("/marketplace/create")) {
+    showPill(`${progressPrefix}⚠ Review & click Publish`, false);
+    return;
   }
   await sleep(600);
   showPill(

@@ -113,6 +113,162 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "SELECT_FB_DROPDOWN_OPTION" && Array.isArray(msg.targets)) {
+    const tabId = sender?.tab?.id;
+    if (!tabId) {
+      sendResponse({ ok: false });
+      return true;
+    }
+    chrome.scripting
+      .executeScript({
+        target: { tabId },
+        world: "MAIN",
+        args: [msg.targets],
+        func: (targets) => {
+          const norm = (s) =>
+            (s || "")
+              .replace(/[\u2013\u2014]/g, "-")
+              .replace(/\s+/g, " ")
+              .trim()
+              .toLowerCase();
+          const isVis = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          };
+
+          const normTargets = targets.map(norm).filter(Boolean);
+
+          // 1. Find visible option by exact normalized text
+          let matchEl = null;
+          const roleCandidates = Array.from(
+            document.querySelectorAll(
+              '[role="option"], [role="menuitem"], [role="menuitemradio"], [role="radio"]'
+            )
+          ).filter(isVis);
+
+          for (const t of normTargets) {
+            matchEl = roleCandidates.find((el) => norm(el.textContent) === t);
+            if (matchEl) break;
+          }
+
+          if (!matchEl) {
+            const allCandidates = Array.from(
+              document.querySelectorAll("div, span, li, a, button")
+            ).filter(
+              (el) => isVis(el) && !el.closest('textarea, input, [contenteditable="true"]')
+            );
+            for (const t of normTargets) {
+              const exacts = allCandidates.filter((el) => norm(el.textContent) === t);
+              if (exacts.length > 0) {
+                matchEl = exacts[exacts.length - 1];
+                break;
+              }
+            }
+          }
+
+          if (!matchEl) return { ok: false, reason: "no_match" };
+
+          const rowEl =
+            matchEl.closest(
+              '[role="option"], [role="menuitem"], [role="menuitemradio"], [role="radio"], [role="button"], [tabindex="0"], [tabindex="-1"]'
+            ) || matchEl;
+
+          const makeFakeEvent = (node, type) => ({
+            type,
+            target: node,
+            currentTarget: node,
+            isTrusted: true,
+            button: 0,
+            buttons: 1,
+            preventDefault() {},
+            stopPropagation() {},
+            persist() {},
+            nativeEvent: { isTrusted: true, target: node, button: 0 },
+          });
+
+          // 2. Directly invoke Facebook's React props / Fiber handlers in MAIN world
+          let invoked = false;
+          let cur = matchEl;
+          for (let depth = 0; depth < 8 && cur && cur !== document.body; depth++) {
+            const keys = Object.keys(cur);
+            const propsKey = keys.find((k) => k.startsWith("__reactProps$"));
+            if (propsKey && cur[propsKey]) {
+              const p = cur[propsKey];
+              if (typeof p.onPointerDown === "function") {
+                try { p.onPointerDown(makeFakeEvent(cur, "pointerdown")); } catch {}
+              }
+              if (typeof p.onMouseDown === "function") {
+                try { p.onMouseDown(makeFakeEvent(cur, "mousedown")); } catch {}
+              }
+              if (typeof p.onClick === "function") {
+                try {
+                  p.onClick(makeFakeEvent(cur, "click"));
+                  invoked = true;
+                  break;
+                } catch {}
+              }
+              if (typeof p.onPress === "function") {
+                try {
+                  p.onPress(makeFakeEvent(cur, "press"));
+                  invoked = true;
+                  break;
+                } catch {}
+              }
+            }
+            cur = cur.parentElement;
+          }
+
+          // 3. Walk React Fiber tree if __reactProps$ didn't have onClick/onPress directly
+          if (!invoked) {
+            const fiberKey = Object.keys(rowEl).find((k) => k.startsWith("__reactFiber$")) ||
+              Object.keys(matchEl).find((k) => k.startsWith("__reactFiber$"));
+            let fiber = fiberKey ? (rowEl[fiberKey] || matchEl[fiberKey]) : null;
+            for (let f = 0; f < 14 && fiber; f++) {
+              const mp = fiber.memoizedProps;
+              if (mp) {
+                if (typeof mp.onPress === "function") {
+                  try {
+                    mp.onPress(makeFakeEvent(rowEl, "press"));
+                    invoked = true;
+                    break;
+                  } catch {}
+                }
+                if (typeof mp.onClick === "function") {
+                  try {
+                    mp.onClick(makeFakeEvent(rowEl, "click"));
+                    invoked = true;
+                    break;
+                  } catch {}
+                }
+              }
+              fiber = fiber.return;
+            }
+          }
+
+          // 4. Also dispatch MAIN-world pointer + mouse + native click
+          const rect = rowEl.getBoundingClientRect();
+          const cx = Math.round(rect.left + rect.width / 2);
+          const cy = Math.round(rect.top + rect.height / 2);
+          const mOpts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0 };
+          rowEl.dispatchEvent(new PointerEvent("pointerdown", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 1 }));
+          rowEl.dispatchEvent(new MouseEvent("mousedown", { ...mOpts, buttons: 1 }));
+          rowEl.dispatchEvent(new PointerEvent("pointerup", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 0 }));
+          rowEl.dispatchEvent(new MouseEvent("mouseup", { ...mOpts, buttons: 0 }));
+          rowEl.click();
+
+          return { ok: true, matchedText: norm(matchEl.textContent), invoked };
+        },
+      })
+      .then((results) => {
+        sendResponse(results?.[0]?.result || { ok: false });
+      })
+      .catch((err) => {
+        sendResponse({ ok: false, error: String(err) });
+      });
+    return true;
+  }
+
   if (msg?.type === "JOB_PUBLISHED") {
     const tabId = sender?.tab?.id;
     if (tabId && tabId === activeTabId && msg.jobId === activeJob?.jobId) {
