@@ -3515,7 +3515,7 @@ export default function PortalPage() {
               {items
                 .filter((i) => i.disposition === "sell")
                 .map((item) => {
-                  const posted = listings.find((l) => l.item_id === item.id);
+                  const posted = ordersPlaced ? listings.find((l) => l.item_id === item.id) : undefined;
                   const fairPrice = roundToNearest5(item.estimated_value ?? 100);
                   const polished = polishedListings[item.id];
                   const readyTitle =
