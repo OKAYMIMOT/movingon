@@ -475,7 +475,30 @@
   );
   await sleep(300);
 
+  // Ensure Category & Condition are both selected (retry once if either is still unset)
+  for (let pass = 0; pass < 2; pass++) {
+    const catTrigger = Array.from(
+      document.querySelectorAll('label[role="combobox"], div[role="combobox"], label')
+    ).find((el) => isElementVisible(el) && normalizeDropdownText(el.textContent).includes("category"));
+    if (catTrigger && normalizeDropdownText(catTrigger.textContent) === "category") {
+      await selectDropdownOption(["category"], catKeywords);
+    }
+
+    const condTrigger = Array.from(
+      document.querySelectorAll('label[role="combobox"], div[role="combobox"], label')
+    ).find((el) => isElementVisible(el) && normalizeDropdownText(el.textContent).includes("condition"));
+    if (condTrigger && normalizeDropdownText(condTrigger.textContent) === "condition") {
+      await selectDropdownOption(
+        ["condition"],
+        condMap[condKey] || ["used - good", "used - like new", "used - fair"]
+      );
+    }
+    await sleep(300);
+  }
+
   // STEP 1 -> STEP 2: Click Next immediately once enabled
+  const nextBtn = findEnabledButtonByText(["next"]);
+  if (nextBtn) nextBtn.scrollIntoView({ block: "center" });
   await waitForAndClick(["next"], 10000);
   await sleep(700);
 
