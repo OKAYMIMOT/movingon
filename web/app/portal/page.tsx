@@ -924,10 +924,13 @@ export default function PortalPage() {
           title?: string;
           description?: string;
         };
-        if (data.title && data.description) {
+        if (data.description || data.title) {
           setPolishedListings((prev) => ({
             ...prev,
-            [item.id]: { title: data.title!, description: data.description! },
+            [item.id]: {
+              title: item.name,
+              description: data.description || `${item.name} — ${item.condition} condition`,
+            },
           }));
         }
       }

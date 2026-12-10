@@ -35,21 +35,37 @@
     pill.textContent = text;
   }
 
-  function clickMenuOrButton(keywords) {
+  function isVisible(el) {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function clickMenuOrButton(keywords, root = document) {
     const els = Array.from(
-      document.querySelectorAll('div[role="menuitem"], div[role="button"], button, span')
+      root.querySelectorAll('div[role="menuitem"], div[role="button"], button, a, span')
     );
     for (const kw of keywords) {
       const lower = kw.toLowerCase();
       for (const el of els) {
-        if (el.offsetParent === null) continue;
+        if (!isVisible(el)) continue;
         const txt = (el.textContent || "").trim().toLowerCase();
         const aria = (el.getAttribute("aria-label") || "").trim().toLowerCase();
         if (txt === lower || aria === lower) {
-          el.click();
+          const target = el.closest('[role="menuitem"], [role="button"], button') || el;
+          target.click();
           return true;
         }
       }
+    }
+    return false;
+  }
+
+  async function waitAndClickMenuOrButton(keywords, timeoutMs = 3500, root = document) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (clickMenuOrButton(keywords, root)) return true;
+      await sleep(150);
     }
     return false;
   }
@@ -63,33 +79,38 @@
     // Find a listing row containing the title text
     const allSpans = Array.from(document.querySelectorAll("span, a"));
     const titleEl = allSpans.find((el) => {
-      if (el.offsetParent === null) return false;
+      if (!isVisible(el)) return false;
       const txt = (el.textContent || "").trim().toLowerCase();
       return txt === lowerTarget || (txt.length > 4 && txt.includes(lowerTarget));
     });
     if (!titleEl) continue;
 
+    titleEl.scrollIntoView({ block: "center" });
+    await sleep(250);
+
     // Walk up to the listing card and click its "..." more options button
     let container = titleEl.parentElement;
     let moreBtn = null;
-    for (let depth = 0; depth < 8 && container; depth++) {
+    for (let depth = 0; depth < 10 && container; depth++) {
       moreBtn = container.querySelector(
         'div[aria-label*="More" i], button[aria-label*="More" i], div[aria-label*="actions" i]'
       );
-      if (moreBtn) break;
+      if (moreBtn && isVisible(moreBtn)) break;
+      moreBtn = null;
       container = container.parentElement;
     }
     if (!moreBtn) continue;
 
     moreBtn.click();
-    await sleep(700);
-    if (clickMenuOrButton(["delete listing", "delete"])) {
-      await sleep(700);
-      // Confirm delete modal
-      clickMenuOrButton(["delete", "confirm", "yes"]);
+    if (await waitAndClickMenuOrButton(["delete listing", "delete"], 3500)) {
+      await sleep(300);
+      // Confirm delete modal (search inside dialog if present)
+      const dialog = document.querySelector('[role="dialog"]') || document;
+      await waitAndClickMenuOrButton(["delete", "confirm", "yes"], 3500, dialog);
       removedCount += 1;
       showPill(`MovingOn: Deleted ${removedCount}/${titles.length}...`);
-      await sleep(1400);
+      // Wait for modal/card removal to settle before moving to the next item
+      await sleep(1600);
     }
   }
 
