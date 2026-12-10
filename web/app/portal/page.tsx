@@ -316,6 +316,23 @@ export default function PortalPage() {
     "2026-12-10": { start: 14, end: 17 },
     "2026-12-12": { start: 10, end: 13 },
   });
+
+  // Ensure every selected pickup date always has a default time window in dateTimes
+  useEffect(() => {
+    if (selectedDates.length === 0) return;
+    setDateTimes((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const iso of selectedDates) {
+        if (!(next[iso] || "").trim()) {
+          const range = dateHourRanges[iso] || { start: 9, end: 17 };
+          next[iso] = `${formatHourLabel(range.start)}–${formatHourLabel(range.end)}`;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [selectedDates, dateHourRanges]);
   const [moveOutDate, setMoveOutDate] = useState<string>("2026-12-21");
 
   function getDeadlinePricingInfo() {
@@ -3623,11 +3640,22 @@ export default function PortalPage() {
                     key={iso}
                     type="button"
                     className={`mo-cal-day ${active ? "active" : ""}`}
-                    onClick={() =>
+                    onClick={() => {
+                      const isRemoving = selectedDates.includes(iso);
                       setSelectedDates((prev) =>
                         prev.includes(iso) ? prev.filter((x) => x !== iso) : [...prev, iso].sort()
-                      )
-                    }
+                      );
+                      if (!isRemoving) {
+                        setDateHourRanges((prev) =>
+                          prev[iso] ? prev : { ...prev, [iso]: { start: 9, end: 17 } }
+                        );
+                        setDateTimes((prev) =>
+                          (prev[iso] || "").trim()
+                            ? prev
+                            : { ...prev, [iso]: `${formatHourLabel(9)}–${formatHourLabel(17)}` }
+                        );
+                      }
+                    }}
                   >
                     {day}
                   </button>
@@ -3734,13 +3762,13 @@ export default function PortalPage() {
                         · Call or book to confirm availability
                       </div>
                     </div>
-                    <button
-                      className={`mo-btn ${booked ? "mo-btn-secondary" : "mo-btn-primary"}${bookingProviderId === p.id ? " is-loading" : ""}`}
-                      onClick={() => handleBookJunkProvider(p)}
-                      disabled={booked || bookingProviderId === p.id}
+                    <a
+                      href={`tel:${phone.replace(/[^0-9]/g, "")}`}
+                      className={`mo-btn ${booked ? "mo-btn-secondary" : "mo-btn-primary"}`}
+                      style={{ textDecoration: "none", textAlign: "center" }}
                     >
-                      {bookingProviderId === p.id ? "Booking..." : booked ? "Booked" : "Book Pickup"}
-                    </button>
+                      {booked ? "Booked" : "Book Pickup"}
+                    </a>
                   </li>
                 );
               })}
@@ -3885,7 +3913,7 @@ export default function PortalPage() {
               <button
                 type="button"
                 className="mo-btn mo-btn-secondary"
-                style={{ flex: 1, minWidth: 160, lineHeight: 1.3 }}
+                style={{ flex: 1, minWidth: 160, lineHeight: 1.3, textAlign: "center" }}
                 onClick={() => handleDownloadDispositionPdf("keep")}
               >
                 Download Keep Items<br />PDF
@@ -3893,15 +3921,15 @@ export default function PortalPage() {
               <button
                 type="button"
                 className="mo-btn mo-btn-secondary"
-                style={{ flex: 1, minWidth: 160, lineHeight: 1.3 }}
+                style={{ flex: 1, minWidth: 160, lineHeight: 1.3, textAlign: "center" }}
                 onClick={() => handleDownloadDispositionPdf("sell")}
               >
-                Download Sell Items List<br />PDF
+                Download Sell Items<br />PDF
               </button>
               <button
                 type="button"
                 className="mo-btn mo-btn-secondary"
-                style={{ flex: 1, minWidth: 160, lineHeight: 1.3 }}
+                style={{ flex: 1, minWidth: 160, lineHeight: 1.3, textAlign: "center" }}
                 onClick={() => handleDownloadDispositionPdf("donate")}
               >
                 Download Donate List<br />PDF
@@ -3909,7 +3937,7 @@ export default function PortalPage() {
               <button
                 type="button"
                 className="mo-btn mo-btn-secondary"
-                style={{ flex: 1, minWidth: 160, lineHeight: 1.3 }}
+                style={{ flex: 1, minWidth: 160, lineHeight: 1.3, textAlign: "center" }}
                 onClick={() => handleDownloadDispositionPdf("remove")}
               >
                 Download Junk Pickup<br />PDF
