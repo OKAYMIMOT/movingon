@@ -2,17 +2,37 @@
 document.documentElement.setAttribute("data-movingon-extension", "1.0.0");
 window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, "*");
 
+function safeSendMessage(payload, onResponse) {
+  if (typeof chrome === "undefined" || !chrome.runtime?.id || typeof chrome.runtime.sendMessage !== "function") {
+    onResponse?.(null);
+    return;
+  }
+  try {
+    chrome.runtime.sendMessage(payload, (response) => {
+      if (chrome.runtime?.lastError) {
+        onResponse?.(null);
+        return;
+      }
+      onResponse?.(response);
+    });
+  } catch {
+    onResponse?.(null);
+  }
+}
+
 window.addEventListener("message", (event) => {
   if (event.source !== window || !event.data) return;
 
   if (event.data.type === "MOVINGON_PING_EXTENSION") {
-    document.documentElement.setAttribute("data-movingon-extension", "1.0.0");
-    window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, "*");
+    if (typeof chrome !== "undefined" && chrome.runtime?.id) {
+      document.documentElement.setAttribute("data-movingon-extension", "1.0.0");
+      window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, "*");
+    }
     return;
   }
 
   if (event.data.type === "MOVINGON_UNLIST_LISTINGS" && Array.isArray(event.data.titles)) {
-    chrome.runtime.sendMessage(
+    safeSendMessage(
       {
         type: "START_UNLIST_BATCH",
         titles: event.data.titles,
@@ -31,7 +51,7 @@ window.addEventListener("message", (event) => {
   }
 
   if (event.data.type === "MOVINGON_POST_LISTINGS" && Array.isArray(event.data.listings)) {
-    chrome.runtime.sendMessage(
+    safeSendMessage(
       {
         type: "START_AUTO_POST_BATCH",
         listings: event.data.listings,
@@ -52,15 +72,17 @@ window.addEventListener("message", (event) => {
 });
 
 // Forward real-time buyer messages from extension background to MovingOn web app
-chrome.runtime.onMessage.addListener((msg) => {
-  if (msg?.type === "BUYER_MESSAGE_SYNC") {
-    window.postMessage(
-      {
-        type: "MOVINGON_BUYER_MESSAGE",
-        itemName: msg.itemName,
-        buyerMessage: msg.buyerMessage,
-      },
-      "*"
-    );
-  }
-});
+if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === "BUYER_MESSAGE_SYNC") {
+      window.postMessage(
+        {
+          type: "MOVINGON_BUYER_MESSAGE",
+          itemName: msg.itemName,
+          buyerMessage: msg.buyerMessage,
+        },
+        "*"
+      );
+    }
+  });
+}
