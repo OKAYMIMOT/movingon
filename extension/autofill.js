@@ -429,13 +429,33 @@
   // Select Category & Condition dropdowns on Step 1
   const catKeywords = [
     job.category || "",
+    "electronics & computers",
+    "mobile phones",
     "furniture",
-    "electronics",
-    "household",
     "home goods",
+    "household",
     "miscellaneous",
   ].filter(Boolean);
-  await selectDropdownOption(["category"], catKeywords);
+  let categorySelected = await selectDropdownOption(["category"], catKeywords);
+
+  // Fallback: if Category dropdown didn't match, click Facebook's first suggested category pill
+  if (!categorySelected) {
+    const catLabel = Array.from(document.querySelectorAll('label[role="combobox"], div[role="combobox"], label'))
+      .find((el) => isElementVisible(el) && normalizeDropdownText(el.textContent).includes("category"));
+    if (catLabel) {
+      const container = catLabel.parentElement?.parentElement || catLabel.parentElement;
+      const pills = container
+        ? Array.from(container.querySelectorAll('div[role="button"], button, span[role="button"]')).filter(
+            (el) => isElementVisible(el) && !normalizeDropdownText(el.textContent).includes("category")
+          )
+        : [];
+      if (pills.length > 0) {
+        clickReactElement(pills[0]);
+        await sleep(300);
+        categorySelected = true;
+      }
+    }
+  }
 
   // Condition should always be one of: Used - Like New, Used - Good, or Used - Fair
   const condKey = (job.condition || "").toLowerCase().trim().replace(/[\s-]+/g, "_");

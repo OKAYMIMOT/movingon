@@ -3862,7 +3862,7 @@ export default function PortalPage() {
           </div>
 
           <div className="mo-panel">
-            <h2 className="mo-h2">4. Donate to Harbor Light Project</h2>
+            <h2 className="mo-h2">4. Donate to Harborlight Project</h2>
             <p className="mo-muted" style={{ marginBottom: 12 }}>
               {items.filter((i) => i.disposition === "donate").length} items marked for donation
               {items.filter((i) => i.disposition === "donate").length > 0
@@ -3894,7 +3894,7 @@ export default function PortalPage() {
                           </div>
                           </div>
                         </div>
-                        <span className="mo-tag">Harbor Light</span>
+                        <span className="mo-tag">Harborlight</span>
                       </li>
                     ))}
                 </ul>
@@ -3925,13 +3925,13 @@ export default function PortalPage() {
                             })),
                           }),
                         });
-                        alert("Harbor Light Project pickup requested!");
+                        alert("Harborlight Project pickup requested!");
                       } finally {
                         setHarborLoading(false);
                       }
                     }}
                   >
-                    {harborLoading ? "Scheduling..." : "Schedule Harbor Light Pickup"}
+                    {harborLoading ? "Scheduling..." : "Schedule Harborlight Pickup"}
                   </button>
                   <button
                     type="button"
