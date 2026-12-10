@@ -123,7 +123,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== "complete") return;
   if (tabId === unlistTabId && unlistTitles.length > 0) {
     chrome.scripting
@@ -132,9 +132,44 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     return;
   }
   if (tabId !== activeTabId || !activeJob) return;
+
+  const url = tab?.url || "";
+  const isAuthPage =
+    url.includes("/login") ||
+    url.includes("login.php") ||
+    url.includes("/checkpoint") ||
+    url.includes("/two_step_verification");
+
+  if (isAuthPage) {
+    // Pause watchdog while user logs in; do not mark job as injected
+    if (jobWatchdog) {
+      clearTimeout(jobWatchdog);
+      jobWatchdog = null;
+    }
+    return;
+  }
+
+  // If Facebook redirected to home/feed after login, send tab back to Marketplace create page
+  const targetUrl =
+    MARKETPLACE_URLS[activeJob.platform] || MARKETPLACE_URLS["Facebook Marketplace"];
+  if (
+    activeJob.platform === "Facebook Marketplace" &&
+    url.includes("facebook.com") &&
+    !url.includes("/marketplace/create")
+  ) {
+    chrome.tabs.update(tabId, { url: targetUrl }).catch(() => {});
+    return;
+  }
+
   // Only inject ONCE per jobId so SPA updates never double-run autofill
   if (injectedJobId === activeJob.jobId) return;
   injectedJobId = activeJob.jobId;
+
+  // Restart watchdog now that we're actually on the create-listing page
+  if (jobWatchdog) clearTimeout(jobWatchdog);
+  jobWatchdog = setTimeout(() => {
+    startNextJob();
+  }, 90_000);
 
   chrome.scripting
     .executeScript({

@@ -137,35 +137,99 @@
     return false;
   }
 
-  async function selectDropdownOption(triggerKeywords, optionKeywords) {
-    const triggers = Array.from(
-      document.querySelectorAll('label[role="combobox"], div[role="combobox"], label')
-    );
-    const trigger = triggers.find((el) => {
-      if (el.offsetParent === null) return false;
-      const txt = `${el.textContent || ""} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
-      return triggerKeywords.some((k) => txt.includes(k));
-    });
-    if (!trigger) return false;
-    trigger.click();
-    await sleep(450);
+  function normalizeDropdownText(str) {
+    return (str || "")
+      .replace(/[\u2013\u2014]/g, "-")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
 
-    const options = Array.from(
-      document.querySelectorAll('div[role="option"], div[role="menuitem"], div[role="button"] span, span')
-    );
-    for (const kw of optionKeywords) {
-      const lower = kw.toLowerCase();
-      const match = options.find((el) => {
+  function clickReactElement(el) {
+    if (!el) return;
+    const opts = { bubbles: true, cancelable: true, view: window };
+    el.dispatchEvent(new PointerEvent("pointerdown", opts));
+    el.dispatchEvent(new MouseEvent("mousedown", opts));
+    el.dispatchEvent(new PointerEvent("pointerup", opts));
+    el.dispatchEvent(new MouseEvent("mouseup", opts));
+    el.click();
+  }
+
+  async function selectDropdownOption(triggerKeywords, optionKeywords, maxRetries = 3) {
+    const findTrigger = () => {
+      const triggers = Array.from(
+        document.querySelectorAll('label[role="combobox"], div[role="combobox"], label')
+      );
+      return triggers.find((el) => {
         if (el.offsetParent === null) return false;
-        const txt = (el.textContent || "").trim().toLowerCase();
-        return txt === lower || (lower.length > 3 && txt.includes(lower));
+        const txt = normalizeDropdownText(
+          `${el.textContent || ""} ${el.getAttribute("aria-label") || ""}`
+        );
+        return triggerKeywords.some((k) => txt.includes(k.toLowerCase()));
       });
-      if (match) {
-        match.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-        match.click();
-        await sleep(300);
-        return true;
+    };
+
+    const normalizedTargets = optionKeywords.map(normalizeDropdownText).filter(Boolean);
+
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      const trigger = findTrigger();
+      if (!trigger) return false;
+
+      // Open dropdown if menu/listbox isn't already visible
+      const hasOpenMenu =
+        document.querySelectorAll(
+          '[role="listbox"] [role="option"], [role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"], div[role="option"]'
+        ).length > 0;
+      if (!hasOpenMenu) {
+        trigger.scrollIntoView({ block: "center" });
+        clickReactElement(trigger);
       }
+
+      // Poll up to 1.5s for Facebook's dropdown portal options to render
+      let matchedEl = null;
+      const pollStart = Date.now();
+      while (Date.now() - pollStart < 1500 && !matchedEl) {
+        await sleep(150);
+        const menuOptions = Array.from(
+          document.querySelectorAll(
+            '[role="listbox"] [role="option"], [role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"], div[role="option"], div[role="menuitem"], div[role="menuitemradio"]'
+          )
+        ).filter((el) => el.offsetParent !== null);
+
+        // Pass 1: exact match on option text
+        for (const target of normalizedTargets) {
+          matchedEl = menuOptions.find(
+            (el) => normalizeDropdownText(el.textContent) === target
+          );
+          if (matchedEl) break;
+        }
+        // Pass 2: contains match on option text (only within actual menu/listbox options)
+        if (!matchedEl) {
+          for (const target of normalizedTargets) {
+            if (target.length <= 3) continue;
+            matchedEl = menuOptions.find((el) =>
+              normalizeDropdownText(el.textContent).includes(target)
+            );
+            if (matchedEl) break;
+          }
+        }
+      }
+
+      if (matchedEl) {
+        clickReactElement(matchedEl);
+        await sleep(350);
+        // Verify selection took effect (either menu closed or trigger text reflects a target)
+        const updatedTrigger = findTrigger();
+        const updatedText = normalizeDropdownText(updatedTrigger?.textContent || "");
+        const stillOpen =
+          document.querySelectorAll(
+            '[role="listbox"] [role="option"], [role="menu"] [role="menuitemradio"], div[role="option"]'
+          ).length > 0;
+        if (!stillOpen || normalizedTargets.some((t) => updatedText.includes(t))) {
+          return true;
+        }
+      }
+      await sleep(250);
     }
     return false;
   }
@@ -271,15 +335,23 @@
   ].filter(Boolean);
   await selectDropdownOption(["category"], catKeywords);
 
+  // Condition should always be one of: Used - Like New, Used - Good, or Used - Fair
+  const condKey = (job.condition || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
   const condMap = {
-    new: ["new"],
-    like_new: ["used - like new", "like new"],
-    good: ["used - good", "good"],
-    fair: ["used - fair", "fair"],
-    poor: ["used - fair", "fair"],
+    new: ["used - like new", "used - good", "used - fair"],
+    like_new: ["used - like new", "used - good", "used - fair"],
+    used_like_new: ["used - like new", "used - good", "used - fair"],
+    good: ["used - good", "used - like new", "used - fair"],
+    used_good: ["used - good", "used - like new", "used - fair"],
+    fair: ["used - fair", "used - good", "used - like new"],
+    used_fair: ["used - fair", "used - good", "used - like new"],
+    poor: ["used - fair", "used - good", "used - like new"],
   };
-  await selectDropdownOption(["condition"], condMap[job.condition] || ["used - good", "good"]);
-  await sleep(250);
+  await selectDropdownOption(
+    ["condition"],
+    condMap[condKey] || ["used - good", "used - like new", "used - fair"]
+  );
+  await sleep(300);
 
   // STEP 1 -> STEP 2: Click Next immediately once enabled
   await waitForAndClick(["next"], 10000);
