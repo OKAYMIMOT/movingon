@@ -147,21 +147,88 @@
 
   function clickReactElement(el) {
     if (!el) return;
-    const opts = { bubbles: true, cancelable: true, view: window };
-    el.dispatchEvent(new PointerEvent("pointerdown", opts));
-    el.dispatchEvent(new MouseEvent("mousedown", opts));
-    el.dispatchEvent(new PointerEvent("pointerup", opts));
-    el.dispatchEvent(new MouseEvent("mouseup", opts));
-    el.click();
+    const rect = el.getBoundingClientRect();
+    const clientX = Math.round(rect.left + rect.width / 2);
+    const clientY = Math.round(rect.top + rect.height / 2);
+    const pointerOpts = {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX,
+      clientY,
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+      button: 0,
+      buttons: 1,
+    };
+    const mouseOpts = {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX,
+      clientY,
+      button: 0,
+      buttons: 1,
+    };
+    if (typeof el.focus === "function") el.focus();
+    el.dispatchEvent(new PointerEvent("pointerdown", pointerOpts));
+    el.dispatchEvent(new MouseEvent("mousedown", mouseOpts));
+    el.dispatchEvent(new PointerEvent("pointerup", { ...pointerOpts, buttons: 0 }));
+    el.dispatchEvent(new MouseEvent("mouseup", { ...mouseOpts, buttons: 0 }));
+    el.dispatchEvent(new MouseEvent("click", { ...mouseOpts, buttons: 0 }));
   }
 
-  async function selectDropdownOption(triggerKeywords, optionKeywords, maxRetries = 3) {
+  function isElementVisible(el) {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function findVisibleOptionByExactText(targets) {
+    // 1. Check standard ARIA option/menu roles first
+    const roleEls = Array.from(
+      document.querySelectorAll(
+        '[role="option"], [role="menuitem"], [role="menuitemradio"], [role="radio"]'
+      )
+    ).filter(isElementVisible);
+
+    for (const target of targets) {
+      const exact = roleEls.find((el) => normalizeDropdownText(el.textContent) === target);
+      if (exact) return exact;
+    }
+
+    // 2. Fallback: scan all visible elements for exact option text (handles FB portals without role="option")
+    const allEls = Array.from(
+      document.querySelectorAll('div, span, li, a, button')
+    ).filter((el) => {
+      if (!isElementVisible(el)) return false;
+      if (el.closest('textarea, input, [contenteditable="true"]')) return false;
+      return true;
+    });
+
+    for (const target of targets) {
+      const matches = allEls.filter((el) => normalizeDropdownText(el.textContent) === target);
+      if (matches.length > 0) {
+        // Pick the deepest/most specific visible element, then climb to its clickable row if present
+        const leaf = matches[matches.length - 1];
+        const clickable =
+          leaf.closest(
+            '[role="option"], [role="menuitem"], [role="menuitemradio"], [role="radio"], [role="button"], [tabindex="0"], [tabindex="-1"]'
+          ) || leaf;
+        return clickable;
+      }
+    }
+    return null;
+  }
+
+  async function selectDropdownOption(triggerKeywords, optionKeywords, maxRetries = 4) {
     const findTrigger = () => {
       const triggers = Array.from(
         document.querySelectorAll('label[role="combobox"], div[role="combobox"], label')
       );
       return triggers.find((el) => {
-        if (el.offsetParent === null) return false;
+        if (!isElementVisible(el)) return false;
         const txt = normalizeDropdownText(
           `${el.textContent || ""} ${el.getAttribute("aria-label") || ""}`
         );
@@ -175,60 +242,71 @@
       const trigger = findTrigger();
       if (!trigger) return false;
 
-      // Open dropdown if menu/listbox isn't already visible
-      const hasOpenMenu =
-        document.querySelectorAll(
-          '[role="listbox"] [role="option"], [role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"], div[role="option"]'
-        ).length > 0;
-      if (!hasOpenMenu) {
-        trigger.scrollIntoView({ block: "center" });
-        clickReactElement(trigger);
+      // If already selected, we're done
+      const currentText = normalizeDropdownText(trigger.textContent || "");
+      if (normalizedTargets.some((t) => currentText.includes(t))) {
+        return true;
       }
 
-      // Poll up to 1.5s for Facebook's dropdown portal options to render
-      let matchedEl = null;
-      const pollStart = Date.now();
-      while (Date.now() - pollStart < 1500 && !matchedEl) {
-        await sleep(150);
-        const menuOptions = Array.from(
-          document.querySelectorAll(
-            '[role="listbox"] [role="option"], [role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"], div[role="option"], div[role="menuitem"], div[role="menuitemradio"]'
-          )
-        ).filter((el) => el.offsetParent !== null);
+      // Click trigger to open dropdown if no target option is currently visible
+      let matchedEl = findVisibleOptionByExactText(normalizedTargets);
+      if (!matchedEl) {
+        trigger.scrollIntoView({ block: "center" });
+        await sleep(100);
+        clickReactElement(trigger);
 
-        // Pass 1: exact match on option text
-        for (const target of normalizedTargets) {
-          matchedEl = menuOptions.find(
-            (el) => normalizeDropdownText(el.textContent) === target
-          );
-          if (matchedEl) break;
-        }
-        // Pass 2: contains match on option text (only within actual menu/listbox options)
-        if (!matchedEl) {
-          for (const target of normalizedTargets) {
-            if (target.length <= 3) continue;
-            matchedEl = menuOptions.find((el) =>
-              normalizeDropdownText(el.textContent).includes(target)
-            );
-            if (matchedEl) break;
-          }
+        // Poll up to 1.8s for Facebook's dropdown portal options to render
+        const pollStart = Date.now();
+        while (Date.now() - pollStart < 1800 && !matchedEl) {
+          await sleep(120);
+          matchedEl = findVisibleOptionByExactText(normalizedTargets);
         }
       }
 
       if (matchedEl) {
         clickReactElement(matchedEl);
         await sleep(350);
-        // Verify selection took effect (either menu closed or trigger text reflects a target)
-        const updatedTrigger = findTrigger();
-        const updatedText = normalizeDropdownText(updatedTrigger?.textContent || "");
-        const stillOpen =
-          document.querySelectorAll(
-            '[role="listbox"] [role="option"], [role="menu"] [role="menuitemradio"], div[role="option"]'
-          ).length > 0;
-        if (!stillOpen || normalizedTargets.some((t) => updatedText.includes(t))) {
+        const updatedText = normalizeDropdownText(findTrigger()?.textContent || "");
+        if (normalizedTargets.some((t) => updatedText.includes(t))) {
+          return true;
+        }
+        // Also try native .click() directly on the element and its first child span
+        matchedEl.click();
+        const innerSpan = matchedEl.querySelector("span");
+        if (innerSpan) clickReactElement(innerSpan);
+        await sleep(350);
+        const updatedText2 = normalizeDropdownText(findTrigger()?.textContent || "");
+        if (normalizedTargets.some((t) => updatedText2.includes(t))) {
           return true;
         }
       }
+
+      // Keyboard fallback: ArrowDown through options + Enter
+      const kbTrigger = findTrigger();
+      if (kbTrigger) {
+        kbTrigger.focus();
+        // Option order on FB Condition: New (1), Used - Like New (2), Used - Good (3), Used - Fair (4)
+        const steps = normalizedTargets[0]?.includes("like new")
+          ? 2
+          : normalizedTargets[0]?.includes("fair")
+            ? 4
+            : 3;
+        for (let s = 0; s < steps; s++) {
+          kbTrigger.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, bubbles: true })
+          );
+          await sleep(80);
+        }
+        kbTrigger.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true })
+        );
+        await sleep(350);
+        const afterKb = normalizeDropdownText(findTrigger()?.textContent || "");
+        if (normalizedTargets.some((t) => afterKb.includes(t))) {
+          return true;
+        }
+      }
+
       await sleep(250);
     }
     return false;

@@ -293,6 +293,7 @@ export default function PortalPage() {
     }
   }, [connectedMarketplaces]);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
+  const [calendarMonthOffset, setCalendarMonthOffset] = useState<number>(0);
   const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => {
     const suffix = h >= 12 ? "pm" : "am";
     const h12 = h % 12 === 0 ? 12 : h % 12;
@@ -3618,50 +3619,107 @@ export default function PortalPage() {
             <p className="mo-muted">
               Select all dates you are available. AI will message buyers and coordinate pickups only on these days.
             </p>
-            <div className="mo-cal-header">
-              <strong>December 2026</strong>
-              <span className="mo-muted">{selectedDates.length} dates selected</span>
-            </div>
-            <div className="mo-cal-grid">
-              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-                <div key={d} className="mo-cal-dow">
-                  {d}
-                </div>
-              ))}
-              {Array.from({ length: 2 }, (_, i) => (
-                <div key={`empty-${i}`} />
-              ))}
-              {Array.from({ length: 31 }, (_, i) => {
-                const day = i + 1;
-                const iso = `2026-12-${String(day).padStart(2, "0")}`;
-                const active = selectedDates.includes(iso);
-                return (
-                  <button
-                    key={iso}
-                    type="button"
-                    className={`mo-cal-day ${active ? "active" : ""}`}
-                    onClick={() => {
-                      const isRemoving = selectedDates.includes(iso);
-                      setSelectedDates((prev) =>
-                        prev.includes(iso) ? prev.filter((x) => x !== iso) : [...prev, iso].sort()
+            {(() => {
+              const now = new Date();
+              const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+              const viewDate = new Date(todayStart.getFullYear(), todayStart.getMonth() + calendarMonthOffset, 1);
+              const viewYear = viewDate.getFullYear();
+              const viewMonth = viewDate.getMonth();
+              const monthLabel = viewDate.toLocaleString("en-US", { month: "long", year: "numeric" });
+              const firstDow = viewDate.getDay();
+              const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+              const availableDaysInMonth = Array.from({ length: daysInMonth }, (_, i) =>
+                new Date(viewYear, viewMonth, i + 1)
+              ).filter((d) => d >= todayStart).length;
+
+              return (
+                <>
+                  <div className="mo-cal-header">
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <button
+                        type="button"
+                        className="mo-btn mo-btn-secondary"
+                        style={{ padding: "4px 10px", fontSize: 12 }}
+                        disabled={calendarMonthOffset === 0}
+                        onClick={() => setCalendarMonthOffset((m) => Math.max(0, m - 1))}
+                      >
+                        ←
+                      </button>
+                      <strong>{monthLabel}</strong>
+                      <button
+                        type="button"
+                        className="mo-btn mo-btn-secondary"
+                        style={{ padding: "4px 10px", fontSize: 12 }}
+                        disabled={calendarMonthOffset >= 3}
+                        onClick={() => setCalendarMonthOffset((m) => Math.min(3, m + 1))}
+                      >
+                        →
+                      </button>
+                    </div>
+                    <span className="mo-muted">
+                      {availableDaysInMonth} days available · {selectedDates.length} selected
+                    </span>
+                  </div>
+                  <div className="mo-cal-grid">
+                    {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+                      <div key={d} className="mo-cal-dow">
+                        {d}
+                      </div>
+                    ))}
+                    {Array.from({ length: firstDow }, (_, i) => (
+                      <div key={`empty-${i}`} />
+                    ))}
+                    {Array.from({ length: daysInMonth }, (_, i) => {
+                      const day = i + 1;
+                      const cellDate = new Date(viewYear, viewMonth, day);
+                      const isPast = cellDate < todayStart;
+                      const isToday = cellDate.getTime() === todayStart.getTime();
+                      const iso = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+                      const active = selectedDates.includes(iso);
+                      return (
+                        <button
+                          key={iso}
+                          type="button"
+                          disabled={isPast}
+                          className={`mo-cal-day ${active ? "active" : ""}`}
+                          style={
+                            isPast
+                              ? {
+                                  opacity: 0.3,
+                                  cursor: "not-allowed",
+                                  textDecoration: "line-through",
+                                  background: "#f3f4f6",
+                                }
+                              : isToday && !active
+                                ? { borderColor: "#111111", fontWeight: 700 }
+                                : undefined
+                          }
+                          onClick={() => {
+                            if (isPast) return;
+                            const isRemoving = selectedDates.includes(iso);
+                            setSelectedDates((prev) =>
+                              prev.includes(iso) ? prev.filter((x) => x !== iso) : [...prev, iso].sort()
+                            );
+                            if (!isRemoving) {
+                              setDateHourRanges((prev) =>
+                                prev[iso] ? prev : { ...prev, [iso]: { start: 9, end: 17 } }
+                              );
+                              setDateTimes((prev) =>
+                                (prev[iso] || "").trim()
+                                  ? prev
+                                  : { ...prev, [iso]: `${formatHourLabel(9)}–${formatHourLabel(17)}` }
+                              );
+                            }
+                          }}
+                        >
+                          {day}
+                        </button>
                       );
-                      if (!isRemoving) {
-                        setDateHourRanges((prev) =>
-                          prev[iso] ? prev : { ...prev, [iso]: { start: 9, end: 17 } }
-                        );
-                        setDateTimes((prev) =>
-                          (prev[iso] || "").trim()
-                            ? prev
-                            : { ...prev, [iso]: `${formatHourLabel(9)}–${formatHourLabel(17)}` }
-                        );
-                      }
-                    }}
-                  >
-                    {day}
-                  </button>
-                );
-              })}
-            </div>
+                    })}
+                  </div>
+                </>
+              );
+            })()}
             {selectedDates.length > 0 && (
               <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
                 <strong style={{ fontSize: 13 }}>Pickup Time Windows</strong>
