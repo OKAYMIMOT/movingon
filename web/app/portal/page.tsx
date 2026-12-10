@@ -2229,6 +2229,13 @@ export default function PortalPage() {
     setOrdersLoading(true);
     try {
     const sellItems = items.filter((it) => it.disposition === "sell");
+    // Ensure every sell item has completed studio photo enhancement & copy before posting
+    for (const it of sellItems) {
+      if (autoPrepStatus[it.id] !== "ready") {
+        autoPreparedIdsRef.current.add(it.id);
+        await autoPrepareSellItem(it);
+      }
+    }
     if (demoMode) {
       const generated: MarketplaceListing[] = sellItems.map((it, i) => ({
         id: i + 1,

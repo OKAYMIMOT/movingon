@@ -64,7 +64,9 @@ def analyze_frames_with_ai(frames: list[bytes]) -> list[DetectedObject]:
                 "text": (
                     "Identify distinct household items (furniture, clothing, electronics, "
                     "decor, misc) in these estate walkthrough frames. Perform close-up OCR on "
-                    "any visible brand labels, maker's marks, or model/serial tags. Return a JSON array "
+                    "any visible brand labels, maker's marks, or model/serial tags. Only describe "
+                    "accessories (such as a phone case, cover, or strap) if one is unmistakably "
+                    "present—do not assume a bare phone or device has a case. Return a JSON array "
                     "of objects with keys: name, category, brand (string or null), "
                     "model_number (string or null), condition (new|good|fair|poor), "
                     "confidence_score (0-1), estimated_value (number), and "
