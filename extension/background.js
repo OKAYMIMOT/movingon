@@ -362,6 +362,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "UNLIST_COMPLETE") {
+    unlistTitles = [];
+    returnToMovingOnTab();
+    sendResponse({ ok: true });
+    return true;
+  }
+
   if (msg?.type === "JOB_STARTED") {
     if (msg.jobId && msg.jobId === activeJob?.jobId) {
       startedJobId = msg.jobId;

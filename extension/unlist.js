@@ -103,14 +103,34 @@
 
     moreBtn.click();
     if (await waitAndClickMenuOrButton(["delete listing", "delete"], 3500)) {
-      await sleep(300);
-      // Confirm delete modal (search inside dialog if present)
-      const dialog = document.querySelector('[role="dialog"]') || document;
-      await waitAndClickMenuOrButton(["delete", "confirm", "yes"], 3500, dialog);
-      removedCount += 1;
-      showPill(`MovingOn: Deleted ${removedCount}/${titles.length}...`);
-      // Wait for modal/card removal to settle before moving to the next item
-      await sleep(1600);
+      // Wait for the visible "Delete listing" confirmation dialog to appear
+      let confirmDialog = null;
+      const dlgStart = Date.now();
+      while (Date.now() - dlgStart < 3500 && !confirmDialog) {
+        await sleep(150);
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(isVisible);
+        confirmDialog =
+          dialogs.find((d) => (d.textContent || "").toLowerCase().includes("delete")) ||
+          dialogs[dialogs.length - 1] ||
+          null;
+      }
+
+      const searchRoot = confirmDialog || document;
+      const clickedDelete = await waitAndClickMenuOrButton(["delete", "confirm", "yes"], 3500, searchRoot);
+      if (clickedDelete) {
+        // Wait for the confirmation dialog to close before moving to the next item
+        const closeStart = Date.now();
+        while (Date.now() - closeStart < 4000) {
+          const stillOpen = Array.from(document.querySelectorAll('[role="dialog"]')).some(
+            (d) => isVisible(d) && (d.textContent || "").toLowerCase().includes("delete")
+          );
+          if (!stillOpen) break;
+          await sleep(200);
+        }
+        removedCount += 1;
+        showPill(`MovingOn: Deleted ${removedCount}/${titles.length}...`);
+        await sleep(800);
+      }
     }
   }
 
@@ -120,4 +140,7 @@
       : "MovingOn: No matching active Facebook posts found",
     true
   );
+  setTimeout(() => {
+    chrome.runtime.sendMessage({ type: "UNLIST_COMPLETE" });
+  }, 800);
 })();
