@@ -6,6 +6,22 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-10 - Quantity Stacking, Sticky Dispositions, Brand-Honest AI, Photo PDFs & Extension Handshake
+* **Accomplished**:
+  * **Backend `quantity` Persistence**: Added `quantity` (`Integer`, default `1`) to `InventoryItem` (`app/models.py`), created Alembic migration `0014_inventory_quantity.py`, and wired `quantity` through `app/routers/inventory.py` and `web/lib/api.ts`.
+  * **Portal UX & Reliability (`web/app/portal/page.tsx`)**:
+    * Fixed Page 2 `Sell` / `Keep` / `Donate` / `Junk` snap-back bug using sticky `localDispositionRef` until Postgres sync catches up.
+    * Added inline editable product names on Page 3 (`handleUpdateItemName`), required pickup dates & time windows before `Post All Listings` is enabled, and replaced unverified junk hauler dates with `"Call or book to confirm availability"`.
+    * Upgraded Reference Lists (`Keep`, `Sell`, `Donate`, `Junk Pickup`) with consistent stacked `PDF` buttons and photo-rich, print-ready PDF exports (`handleDownloadDispositionPdf`).
+    * Added `Confirmed Pickups` card in Step 3 and required `MOVINGON_POST_LISTINGS_ACK` from the Chrome extension before marking items `✓ Listed`.
+  * **AI Accuracy (`web/app/api/enhance-photo/route.ts`, `web/app/api/identify/route.ts`)**:
+    * Enforced strict **Brand & Logo Honesty** in Studio AI photo recreation (never fabricate/guess logos; prefer unbranded over wrong brand).
+    * Upgraded Camera AI identification for smarter brand/product recognition and cross-angle deduplication.
+  * **Chrome Extension (`extension/autofill.js`, `extension/bridge.js`, `extension/manifest.json`)**:
+    * Added per-marketplace autofill adapters (Craigslist, OfferUp, Mercari, Poshmark, Nextdoor, eBay), `BUYER_MESSAGE_SYNC` bridge forwarding, improved Facebook `Condition` dropdown selection + publish verification, and expanded `manifest.json` matches to `https://*.vercel.app/*` and `http://localhost:3000/*`.
+* **Commits**: `2b1d9e8`, `f25218f` (pushed to `main`).
+* **Verified**: `npx tsc --noEmit` (0 errors), `pytest tests/test_inventory.py tests/test_listings.py` (`2 passed`).
+
 ## 2026-12-09 - Rate Limiting, Donate Disposition & Pickup Notifications
 * **Accomplished**:
   - **API Rate Limiting (`web/lib/rateLimit.ts`, `web/app/api/identify/route.ts`, `web/app/api/enhance-photo/route.ts`, `web/app/api/price-check/route.ts`)**: Added sliding-window IP rate limiter (`429` + `Retry-After` headers) protecting `/api/identify` (60/min), `/api/enhance-photo` (40/min), and `/api/price-check` (40/min).
