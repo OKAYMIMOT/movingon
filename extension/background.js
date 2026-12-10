@@ -15,7 +15,58 @@ let jobWatchdog = null;
 let movingOnTabId = null;
 let unlistTabId = null;
 let unlistTitles = [];
-let injectedJobId = null;
+let startedJobId = null;
+let lastInjectAt = 0;
+
+function tryInjectAutofill(tabId, url) {
+  if (tabId !== activeTabId || !activeJob) return;
+  const safeUrl = url || "";
+  const isAuthPage =
+    safeUrl.includes("/login") ||
+    safeUrl.includes("login.php") ||
+    safeUrl.includes("/checkpoint") ||
+    safeUrl.includes("/two_step_verification");
+
+  if (isAuthPage) {
+    if (jobWatchdog) {
+      clearTimeout(jobWatchdog);
+      jobWatchdog = null;
+    }
+    return;
+  }
+
+  const targetUrl =
+    MARKETPLACE_URLS[activeJob.platform] || MARKETPLACE_URLS["Facebook Marketplace"];
+  if (
+    activeJob.platform === "Facebook Marketplace" &&
+    safeUrl.includes("facebook.com") &&
+    !safeUrl.includes("/marketplace/create")
+  ) {
+    chrome.tabs.update(tabId, { url: targetUrl }).catch(() => {});
+    return;
+  }
+
+  // Once autofill.js confirms it found the form (JOB_STARTED), never inject again for this job
+  if (startedJobId === activeJob.jobId) return;
+  // Throttle rapid duplicate injections within 800ms
+  const now = Date.now();
+  if (now - lastInjectAt < 800) return;
+  lastInjectAt = now;
+
+  if (jobWatchdog) clearTimeout(jobWatchdog);
+  jobWatchdog = setTimeout(() => {
+    startNextJob();
+  }, 90_000);
+
+  chrome.scripting
+    .executeScript({
+      target: { tabId },
+      files: ["autofill.js"],
+    })
+    .catch((err) => {
+      console.warn("MovingOn Auto-Poster inject error:", err);
+    });
+}
 
 function startNextJob() {
   if (jobWatchdog) {
@@ -24,7 +75,7 @@ function startNextJob() {
   }
   if (jobQueue.length === 0) {
     activeJob = null;
-    injectedJobId = null;
+    startedJobId = null;
     // Automatically return focus to the MovingOn tab once all listings are published
     if (movingOnTabId !== null) {
       chrome.tabs.update(movingOnTabId, { active: true }).catch(() => {});
@@ -33,10 +84,12 @@ function startNextJob() {
   }
 
   activeJob = jobQueue.shift();
-  injectedJobId = null;
+  startedJobId = null;
+  lastInjectAt = 0;
   const targetUrl =
     MARKETPLACE_URLS[activeJob.platform] || MARKETPLACE_URLS["Facebook Marketplace"];
 
+  const jobIdForTimer = activeJob.jobId;
   const onTabReady = (tab) => {
     if (!tab?.id) {
       startNextJob();
@@ -47,6 +100,16 @@ function startNextJob() {
     jobWatchdog = setTimeout(() => {
       startNextJob();
     }, 90_000);
+    // Fallback check in case the tab already finished loading or used SPA navigation
+    setTimeout(() => {
+      if (!activeJob || activeJob.jobId !== jobIdForTimer || startedJobId === jobIdForTimer) return;
+      chrome.tabs.get(tab.id, (t) => {
+        if (chrome.runtime.lastError || !t) return;
+        if (t.status === "complete") {
+          tryInjectAutofill(t.id, t.url);
+        }
+      });
+    }, 2200);
   };
 
   // Reuse the SAME single tab for every listing instead of opening multiple tabs
@@ -269,6 +332,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "JOB_STARTED") {
+    if (msg.jobId && msg.jobId === activeJob?.jobId) {
+      startedJobId = msg.jobId;
+    }
+    sendResponse({ ok: true });
+    return true;
+  }
+
   if (msg?.type === "JOB_PUBLISHED") {
     const tabId = sender?.tab?.id;
     if (tabId && tabId === activeTabId && msg.jobId === activeJob?.jobId) {
@@ -280,8 +351,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status !== "complete") return;
-  if (tabId === unlistTabId && unlistTitles.length > 0) {
+  if (tabId === unlistTabId && unlistTitles.length > 0 && changeInfo.status === "complete") {
     chrome.scripting
       .executeScript({ target: { tabId }, files: ["unlist.js"] })
       .catch((err) => console.warn("MovingOn Unlist inject error:", err));
@@ -289,59 +359,24 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
   if (tabId !== activeTabId || !activeJob) return;
 
-  const url = tab?.url || "";
-  const isAuthPage =
-    url.includes("/login") ||
-    url.includes("login.php") ||
-    url.includes("/checkpoint") ||
-    url.includes("/two_step_verification");
-
-  if (isAuthPage) {
-    // Pause watchdog while user logs in; do not mark job as injected
-    if (jobWatchdog) {
-      clearTimeout(jobWatchdog);
-      jobWatchdog = null;
-    }
-    return;
+  if (changeInfo.status === "complete") {
+    tryInjectAutofill(tabId, tab?.url);
+  } else if (changeInfo.url && changeInfo.url.includes("/marketplace/create")) {
+    // Handle Facebook SPA route transitions that don't fire status="complete"
+    setTimeout(() => {
+      chrome.tabs.get(tabId, (t) => {
+        if (chrome.runtime.lastError || !t) return;
+        tryInjectAutofill(t.id, t.url);
+      });
+    }, 900);
   }
-
-  // If Facebook redirected to home/feed after login, send tab back to Marketplace create page
-  const targetUrl =
-    MARKETPLACE_URLS[activeJob.platform] || MARKETPLACE_URLS["Facebook Marketplace"];
-  if (
-    activeJob.platform === "Facebook Marketplace" &&
-    url.includes("facebook.com") &&
-    !url.includes("/marketplace/create")
-  ) {
-    chrome.tabs.update(tabId, { url: targetUrl }).catch(() => {});
-    return;
-  }
-
-  // Only inject ONCE per jobId so SPA updates never double-run autofill
-  if (injectedJobId === activeJob.jobId) return;
-  injectedJobId = activeJob.jobId;
-
-  // Restart watchdog now that we're actually on the create-listing page
-  if (jobWatchdog) clearTimeout(jobWatchdog);
-  jobWatchdog = setTimeout(() => {
-    startNextJob();
-  }, 90_000);
-
-  chrome.scripting
-    .executeScript({
-      target: { tabId },
-      files: ["autofill.js"],
-    })
-    .catch((err) => {
-      console.warn("MovingOn Auto-Poster inject error:", err);
-    });
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (tabId === activeTabId) {
     activeTabId = null;
     activeJob = null;
-    injectedJobId = null;
+    startedJobId = null;
     if (jobQueue.length > 0) {
       startNextJob();
     }

@@ -358,8 +358,9 @@
   let filledPrice = false;
   let filledDesc = false;
   let attachedPhoto = false;
+  let reportedStarted = false;
 
-  for (let attempt = 0; attempt < 25; attempt++) {
+  for (let attempt = 0; attempt < 50; attempt++) {
     if (!attachedPhoto && job.imageUrl) {
       attachedPhoto = await attachStudioPhoto(job.imageUrl);
     }
@@ -370,7 +371,13 @@
         "listing name",
         "posting title",
       ]);
-      if (titleEl) filledTitle = setNativeValue(titleEl, job.title || "");
+      if (titleEl) {
+        filledTitle = setNativeValue(titleEl, job.title || "");
+        if (!reportedStarted) {
+          reportedStarted = true;
+          chrome.runtime.sendMessage({ type: "JOB_STARTED", jobId: job.jobId });
+        }
+      }
     }
     if (!filledPrice) {
       const priceEl = findInputByLabels(["price", "amount"]);
@@ -385,7 +392,7 @@
     if (filledTitle && filledPrice && filledDesc && (attachedPhoto || !job.imageUrl)) {
       break;
     }
-    await sleep(180);
+    await sleep(250);
   }
 
   const isFacebook = window.location.hostname.includes("facebook.com");
