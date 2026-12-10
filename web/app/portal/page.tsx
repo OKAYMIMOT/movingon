@@ -934,11 +934,17 @@ export default function PortalPage() {
           description?: string;
         };
         if (data.description || data.title) {
+          const rawTitle = (data.title || "").trim();
+          const baseName = (item.name || "").trim();
+          const brandWord = baseName.split(/\s+/)[0]?.toLowerCase() || "";
+          const keepsBrand =
+            rawTitle.length >= baseName.length &&
+            (!brandWord || rawTitle.toLowerCase().includes(brandWord));
           setPolishedListings((prev) => ({
             ...prev,
             [item.id]: {
-              title: item.name,
-              description: data.description || `${item.name} — ${item.condition} condition`,
+              title: keepsBrand ? rawTitle : baseName,
+              description: data.description || `${baseName} — ${item.condition} condition`,
             },
           }));
         }
@@ -3420,6 +3426,75 @@ export default function PortalPage() {
               </div>
             </div>
           )}
+          <div
+            className="mo-panel"
+            style={{
+              padding: "14px 18px",
+              background: pickupAlertsPermission === "granted" ? "#f0fdf4" : "#ffffff",
+              borderColor: pickupAlertsPermission === "granted" ? "#bbf7d0" : undefined,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ fontSize: 13 }}>
+              <strong>
+                {pickupAlertsPermission === "granted"
+                  ? "✓ Email & Text Pickup Alerts Enabled"
+                  : pickupAlertsPermission === "declined"
+                    ? "Pickup Alerts Off"
+                    : "Enable Email & Text Pickup Alerts?"}
+              </strong>
+              <div className="mo-muted" style={{ fontSize: 12 }}>
+                {pickupAlertsPermission === "granted"
+                  ? "You will receive email & SMS alerts for confirmed Marketplace, Junk Pickup, and Harborlight Donation pickups."
+                  : "Get notified by email and text for confirmed Marketplace, Junk Pickup, and Harborlight Donation pickups."}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+              {pickupAlertsPermission !== "granted" && (
+                <button
+                  type="button"
+                  className="mo-btn mo-btn-primary"
+                  style={{ padding: "6px 12px", fontSize: 12 }}
+                  onClick={() => {
+                    setPickupAlertsPermission("granted");
+                    window.localStorage.setItem("movingon_pickup_alert_permission", "granted");
+                  }}
+                >
+                  Allow Email &amp; Text Alerts
+                </button>
+              )}
+              {pickupAlertsPermission === "unset" ? (
+                <button
+                  type="button"
+                  className="mo-btn mo-btn-secondary"
+                  style={{ padding: "6px 12px", fontSize: 12 }}
+                  onClick={() => {
+                    setPickupAlertsPermission("declined");
+                    window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
+                  }}
+                >
+                  Not Now
+                </button>
+              ) : pickupAlertsPermission === "granted" ? (
+                <button
+                  type="button"
+                  className="mo-btn mo-btn-secondary"
+                  style={{ padding: "6px 12px", fontSize: 12 }}
+                  onClick={() => {
+                    setPickupAlertsPermission("declined");
+                    window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
+                  }}
+                >
+                  Turn Off
+                </button>
+              ) : null}
+            </div>
+          </div>
+
           <div className="mo-panel">
             <div className="mo-panel-head">
               <div>
@@ -3644,75 +3719,6 @@ export default function PortalPage() {
                   );
                 })}
             </ul>
-            <div
-              style={{
-                marginTop: 14,
-                padding: "12px 14px",
-                borderRadius: 12,
-                border: "1px solid #e5e5e5",
-                background: pickupAlertsPermission === "granted" ? "#f0fdf4" : "#fafafa",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                flexWrap: "wrap",
-              }}
-            >
-              <div style={{ fontSize: 13 }}>
-                <strong>
-                  {pickupAlertsPermission === "granted"
-                    ? "✓ Email & Text Pickup Alerts Enabled"
-                    : pickupAlertsPermission === "declined"
-                      ? "Pickup Alerts Off"
-                      : "Enable Email & Text Pickup Alerts?"}
-                </strong>
-                <div className="mo-muted" style={{ fontSize: 12 }}>
-                  {pickupAlertsPermission === "granted"
-                    ? "You will receive an email and SMS whenever AI Seller confirms a pickup date & time with a buyer."
-                    : "Get notified by email and text when listings are confirmed for pickup at the agreed date & time."}
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-                {pickupAlertsPermission !== "granted" && (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-primary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("granted");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "granted");
-                    }}
-                  >
-                    Allow Email &amp; Text Alerts
-                  </button>
-                )}
-                {pickupAlertsPermission === "unset" ? (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-secondary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("declined");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
-                    }}
-                  >
-                    Not Now
-                  </button>
-                ) : pickupAlertsPermission === "granted" ? (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-secondary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("declined");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
-                    }}
-                  >
-                    Turn Off
-                  </button>
-                ) : null}
-              </div>
-            </div>
           </div>
 
           <div className="mo-panel">
@@ -3895,75 +3901,6 @@ export default function PortalPage() {
                 })}
               </div>
             )}
-            <div
-              style={{
-                marginTop: 14,
-                padding: "12px 14px",
-                borderRadius: 12,
-                border: "1px solid #e5e5e5",
-                background: pickupAlertsPermission === "granted" ? "#f0fdf4" : "#fafafa",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                flexWrap: "wrap",
-              }}
-            >
-              <div style={{ fontSize: 13 }}>
-                <strong>
-                  {pickupAlertsPermission === "granted"
-                    ? "✓ Email & Text Pickup Alerts Enabled"
-                    : pickupAlertsPermission === "declined"
-                      ? "Pickup Alerts Off"
-                      : "Enable Email & Text Pickup Alerts?"}
-                </strong>
-                <div className="mo-muted" style={{ fontSize: 12 }}>
-                  {pickupAlertsPermission === "granted"
-                    ? "You will receive an email and SMS whenever AI Seller confirms a pickup date & time with a buyer."
-                    : "Get notified by email and text when listings are confirmed for pickup at the agreed date & time."}
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-                {pickupAlertsPermission !== "granted" && (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-primary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("granted");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "granted");
-                    }}
-                  >
-                    Allow Email &amp; Text Alerts
-                  </button>
-                )}
-                {pickupAlertsPermission === "unset" ? (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-secondary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("declined");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
-                    }}
-                  >
-                    Not Now
-                  </button>
-                ) : pickupAlertsPermission === "granted" ? (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-secondary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("declined");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
-                    }}
-                  >
-                    Turn Off
-                  </button>
-                ) : null}
-              </div>
-            </div>
           </div>
 
           <div className="mo-panel">
@@ -4026,75 +3963,6 @@ export default function PortalPage() {
                   ))}
               </ul>
             )}
-            <div
-              style={{
-                marginTop: 14,
-                padding: "12px 14px",
-                borderRadius: 12,
-                border: "1px solid #e5e5e5",
-                background: pickupAlertsPermission === "granted" ? "#f0fdf4" : "#fafafa",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                flexWrap: "wrap",
-              }}
-            >
-              <div style={{ fontSize: 13 }}>
-                <strong>
-                  {pickupAlertsPermission === "granted"
-                    ? "✓ Email & Text Pickup Alerts Enabled"
-                    : pickupAlertsPermission === "declined"
-                      ? "Pickup Alerts Off"
-                      : "Enable Email & Text Pickup Alerts?"}
-                </strong>
-                <div className="mo-muted" style={{ fontSize: 12 }}>
-                  {pickupAlertsPermission === "granted"
-                    ? "You will receive an email and SMS whenever AI Seller confirms a pickup date & time with a buyer."
-                    : "Get notified by email and text when listings are confirmed for pickup at the agreed date & time."}
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-                {pickupAlertsPermission !== "granted" && (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-primary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("granted");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "granted");
-                    }}
-                  >
-                    Allow Email &amp; Text Alerts
-                  </button>
-                )}
-                {pickupAlertsPermission === "unset" ? (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-secondary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("declined");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
-                    }}
-                  >
-                    Not Now
-                  </button>
-                ) : pickupAlertsPermission === "granted" ? (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-secondary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("declined");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
-                    }}
-                  >
-                    Turn Off
-                  </button>
-                ) : null}
-              </div>
-            </div>
           </div>
 
           <div className="mo-panel">
@@ -4197,75 +4065,6 @@ export default function PortalPage() {
                     {days === 0 ? "Off" : `${days}d`}
                   </button>
                 ))}
-              </div>
-            </div>
-            <div
-              style={{
-                marginTop: 14,
-                padding: "12px 14px",
-                borderRadius: 12,
-                border: "1px solid #e5e5e5",
-                background: pickupAlertsPermission === "granted" ? "#f0fdf4" : "#fafafa",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                flexWrap: "wrap",
-              }}
-            >
-              <div style={{ fontSize: 13 }}>
-                <strong>
-                  {pickupAlertsPermission === "granted"
-                    ? "✓ Email & Text Pickup Alerts Enabled"
-                    : pickupAlertsPermission === "declined"
-                      ? "Pickup Alerts Off"
-                      : "Enable Email & Text Pickup Alerts?"}
-                </strong>
-                <div className="mo-muted" style={{ fontSize: 12 }}>
-                  {pickupAlertsPermission === "granted"
-                    ? "You will receive an email and SMS whenever AI Seller confirms a pickup date & time with a buyer."
-                    : "Get notified by email and text when listings are confirmed for pickup at the agreed date & time."}
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-                {pickupAlertsPermission !== "granted" && (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-primary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("granted");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "granted");
-                    }}
-                  >
-                    Allow Email &amp; Text Alerts
-                  </button>
-                )}
-                {pickupAlertsPermission === "unset" ? (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-secondary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("declined");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
-                    }}
-                  >
-                    Not Now
-                  </button>
-                ) : pickupAlertsPermission === "granted" ? (
-                  <button
-                    type="button"
-                    className="mo-btn mo-btn-secondary"
-                    style={{ padding: "6px 12px", fontSize: 12 }}
-                    onClick={() => {
-                      setPickupAlertsPermission("declined");
-                      window.localStorage.setItem("movingon_pickup_alert_permission", "declined");
-                    }}
-                  >
-                    Turn Off
-                  </button>
-                ) : null}
               </div>
             </div>
           </div>
