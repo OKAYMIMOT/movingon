@@ -50,3 +50,17 @@ window.addEventListener("message", (event) => {
     );
   }
 });
+
+// Forward real-time buyer messages from extension background to MovingOn web app
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type === "BUYER_MESSAGE_SYNC") {
+    window.postMessage(
+      {
+        type: "MOVINGON_BUYER_MESSAGE",
+        itemName: msg.itemName,
+        buyerMessage: msg.buyerMessage,
+      },
+      "*"
+    );
+  }
+});

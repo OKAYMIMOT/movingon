@@ -30,6 +30,13 @@ export default function PortalPage() {
   const [token, setToken] = useState<string | null>(null);
   const [demoMode, setDemoMode] = useState(false);
   const [isRegister, setIsRegister] = useState(true);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [harborLoading, setHarborLoading] = useState(false);
+  const [bookingProviderId, setBookingProviderId] = useState<number | null>(null);
+  const localDispositionRef = useRef<Record<number, { value: string; ts: number }>>({});
+  useEffect(() => setHydrated(true), []);
   const [error, setError] = useState<string | null>(null);
 
   // Auth / Onboarding fields
@@ -117,17 +124,25 @@ export default function PortalPage() {
           // Never wipe an existing local photo with a null remote image_url; keep stable ID order so toggling Sell/Keep/Junk never moves items
           const hydratedRemote = [...filteredRemote]
             .sort((a, b) => a.id - b.id)
-            .map((r) => ({
-              ...r,
-              disposition:
+            .map((r) => {
+              const remoteDisp =
                 r.disposition === "sell" ||
                 r.disposition === "keep" ||
                 r.disposition === "remove" ||
                 r.disposition === "donate"
                   ? r.disposition
-                  : "keep",
-              image_url: r.image_url || prevById.get(r.id)?.image_url,
-            }));
+                  : "keep";
+              const localOverride = localDispositionRef.current[r.id];
+              if (localOverride && remoteDisp === localOverride.value) {
+                delete localDispositionRef.current[r.id];
+              }
+              const useLocal = Boolean(localDispositionRef.current[r.id]);
+              return {
+                ...r,
+                disposition: useLocal ? localDispositionRef.current[r.id].value : remoteDisp,
+                image_url: r.image_url || prevById.get(r.id)?.image_url,
+              };
+            });
           const localPending = prev.filter(
             (it) => !remoteById.has(it.id) && it.id > 1000000000
           );
@@ -911,6 +926,9 @@ export default function PortalPage() {
   const [confirmedPickupDate, setConfirmedPickupDate] = useState<string | null>(
     null
   );
+  const [confirmedPickups, setConfirmedPickups] = useState<
+    Array<{ id: string; itemName: string; confirmedDate: string; price?: number | null; buyerMessage: string }>
+  >([]);
 
   async function handleSendBuyerInquiry(customText?: string) {
     const sellList = items.filter((i) => i.disposition === "sell");
@@ -970,7 +988,18 @@ export default function PortalPage() {
         },
       ]);
       if (data.pickupConfirmed) {
-        setConfirmedPickupDate(data.confirmedDate || selectedDates[0] || "Confirmed");
+        const confDate = data.confirmedDate || selectedDates[0] || "Confirmed";
+        setConfirmedPickupDate(confDate);
+        setConfirmedPickups((prev) => [
+          {
+            id: `${activeItem.id}-${Date.now()}`,
+            itemName: activeItem.name,
+            confirmedDate: confDate,
+            price: activeItem.estimated_value,
+            buyerMessage: customText || buyerInput || "",
+          },
+          ...prev,
+        ]);
       }
     } catch {
       setChatMessages((prev) => [
@@ -1209,6 +1238,19 @@ export default function PortalPage() {
     }
   }
 
+  function handleUpdateItemName(itemId: number, rawName: string) {
+    setItems((prev) => {
+      const next = prev.map((it) =>
+        it.id === itemId ? { ...it, name: rawName } : it
+      );
+      itemsRef.current = next;
+      return next;
+    });
+    setPolishedListings((prev) =>
+      prev[itemId] ? { ...prev, [itemId]: { ...prev[itemId], title: rawName } } : prev
+    );
+  }
+
   function handleUpdateItemPrice(itemId: number, raw: string) {
     const parsed = Math.max(0, Math.round(Number(raw.replace(/[^0-9.]/g, "")) || 0));
     setItems((prev) => {
@@ -1220,20 +1262,25 @@ export default function PortalPage() {
     });
   }
 
-  function handleDownloadDispositionPdf(kind: "keep" | "remove" | "donate") {
+  function handleDownloadDispositionPdf(kind: "keep" | "remove" | "donate" | "sell") {
     const isKeep = kind === "keep";
     const isDonate = kind === "donate";
+    const isSell = kind === "sell";
     const list = items.filter((i) => i.disposition === kind);
     const title = isDonate
       ? "Harbor Light Project — Tax-Deductible Donation Receipt"
       : isKeep
         ? "Keep Items List"
-        : "Junk Pickup Items List";
+        : isSell
+          ? "Sell Items List"
+          : "Junk Pickup Items List";
     const emptyMsg = isDonate
       ? "No items marked for Donate."
       : isKeep
         ? "No items marked as Keep."
-        : "No items marked for Junk Pickup.";
+        : isSell
+          ? "No items marked for Sell."
+          : "No items marked for Junk Pickup.";
     const totalDonationValue = list.reduce((sum, i) => sum + (Number(i.estimated_value) || 0), 0);
     const today = new Date().toLocaleDateString();
     const escapeHtml = (s: string) =>
@@ -1667,6 +1714,7 @@ export default function PortalPage() {
         items?: Array<
           Omit<InventoryItem, "id" | "property_id" | "room_id"> & {
             box_2d?: number[];
+            quantity?: number;
           }
         >;
         error?: string;
@@ -1772,7 +1820,13 @@ export default function PortalPage() {
             ? nextItems[existingIdx].name.trim().toLowerCase()
             : detected.name.trim().toLowerCase();
 
+        const detectedQty = Math.max(1, Math.min(12, Math.round(Number(detected.quantity) || 1)));
         if (existingIdx !== -1) {
+          const prevQty = nextItems[existingIdx].quantity ?? 1;
+          if (detectedQty > prevQty) {
+            nextItems[existingIdx] = { ...nextItems[existingIdx], quantity: detectedQty };
+            upgradedCount += 1;
+          }
           const prevQuality = itemFrameQualityRef.current[key] ?? 0;
           if (frameQuality > prevQuality * 1.02) {
             const betterPhoto = cropItemFromCanvas(canvas, detected.box_2d);
@@ -1816,6 +1870,7 @@ export default function PortalPage() {
           estimated_value: Math.round(Number(detected.estimated_value) || 0),
           disposition: validDisposition,
           image_url: croppedPhoto,
+          quantity: detectedQty,
           id: newId,
           property_id: property?.id ?? 1,
           room_id: roomIdRef.current ?? 1,
@@ -1837,6 +1892,7 @@ export default function PortalPage() {
                 confidence_score: createdItem.confidence_score,
                 estimated_value: createdItem.estimated_value,
                 image_url: compactImg,
+                quantity: createdItem.quantity ?? 1,
               })
             )
             .then((saved) => {
@@ -2006,7 +2062,9 @@ export default function PortalPage() {
 
   async function handleAuth(e: React.FormEvent) {
     e.preventDefault();
+    if (authLoading) return;
     setError(null);
+    setAuthLoading(true);
     try {
       if (isRegister) {
         if (password !== confirmPassword) {
@@ -2029,18 +2087,19 @@ export default function PortalPage() {
       const activeProp = props[0] ?? null;
       setProperty(activeProp);
       if (activeProp) {
-        let rooms = await listRooms(res.access_token, activeProp.id);
+        // Fetch rooms, items, listings and providers in parallel instead of one after another
+        const [roomsRaw, existingItems, existingListings, provs] = await Promise.all([
+          listRooms(res.access_token, activeProp.id),
+          listItems(res.access_token, activeProp.id),
+          listListings(res.access_token, activeProp.id),
+          listProviders(res.access_token),
+        ]);
+        let rooms = roomsRaw;
         if (rooms.length === 0) {
           const defaultRoom = await createRoom(res.access_token, activeProp.id, "Home Walkthrough");
           rooms = [defaultRoom];
         }
         roomIdRef.current = rooms[0]?.id ?? null;
-
-        const [existingItems, existingListings, provs] = await Promise.all([
-          listItems(res.access_token, activeProp.id),
-          listListings(res.access_token, activeProp.id),
-          listProviders(res.access_token),
-        ]);
         if (existingItems.length > 0) {
           const normalized = existingItems.map((it) => ({
             ...it,
@@ -2067,6 +2126,8 @@ export default function PortalPage() {
       setStep("camera");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setAuthLoading(false);
     }
   }
 
@@ -2094,20 +2155,26 @@ export default function PortalPage() {
   }
 
   async function handleDispositionChange(itemId: number, disposition: "sell" | "keep" | "remove" | "donate") {
-    setItems((prev) =>
-      prev.map((it) => (it.id === itemId ? { ...it, disposition } : it))
-    );
+    localDispositionRef.current[itemId] = { value: disposition, ts: Date.now() };
+    setItems((prev) => {
+      const next = prev.map((it) => (it.id === itemId ? { ...it, disposition } : it));
+      itemsRef.current = next;
+      return next;
+    });
     if (!demoMode && token && property) {
       try {
         await approveItem(token, property.id, itemId, disposition);
       } catch {
-        // Locally scanned items may not exist in backend DB yet; local disposition state is already updated
+        // Locally scanned items or non-backend dispositions (e.g. donate) stay preserved via localDispositionRef
       }
     }
   }
 
   async function handlePlaceAllOrders() {
+    if (ordersLoading) return;
     setError(null);
+    setOrdersLoading(true);
+    try {
     const sellItems = items.filter((it) => it.disposition === "sell");
     if (demoMode) {
       const generated: MarketplaceListing[] = sellItems.map((it, i) => ({
@@ -2190,27 +2257,14 @@ export default function PortalPage() {
       );
     }
     // Server-side Celery task purges S3/R2 photos 5m after marketplace publish; keep UI thumbnails intact during active session
+    } finally {
+      setOrdersLoading(false);
+    }
   }
 
   function schedulePostedPhotoCleanup(postedItemIds: number[]) {
-    if (postedItemIds.length === 0) return;
-    const idSet = new Set(postedItemIds);
-    window.setTimeout(() => {
-      setItems((prev) => {
-        const next = prev.map((it) =>
-          idSet.has(it.id) ? { ...it, image_url: undefined } : it
-        );
-        itemsRef.current = next;
-        return next;
-      });
-      setOriginalPhotos((prev) => {
-        const next = { ...prev };
-        postedItemIds.forEach((id) => {
-          delete next[id];
-        });
-        return next;
-      });
-    }, 30_000);
+    // Photos stay visible for the whole session (server-side storage purge is independent of the UI).
+    void postedItemIds;
   }
 
   async function handleMobileNativeShare(item: InventoryItem, fairPrice: number) {
@@ -2251,19 +2305,24 @@ export default function PortalPage() {
 
   async function handleBookJunkProvider(provider: ServiceProvider) {
     const date = selectedDates[0] || "2026-12-10";
-    if (!demoMode && token && property) {
-      try {
-        await createBooking(token, property.id, {
-          provider_id: provider.id,
-          service_type: provider.service_type,
-          scheduled_date: date,
-        });
-      } catch (err) {
-        setError((err as Error).message);
-        return;
+    setBookingProviderId(provider.id);
+    try {
+      if (!demoMode && token && property) {
+        try {
+          await createBooking(token, property.id, {
+            provider_id: provider.id,
+            service_type: provider.service_type,
+            scheduled_date: date,
+          });
+        } catch (err) {
+          setError((err as Error).message);
+          return;
+        }
       }
+      setBookedProviderIds((prev) => (prev.includes(provider.id) ? prev : [...prev, provider.id]));
+    } finally {
+      setBookingProviderId(null);
     }
-    setBookedProviderIds((prev) => (prev.includes(provider.id) ? prev : [...prev, provider.id]));
   }
 
   // 1. AUTHENTICATION / ONBOARDING SCREEN
@@ -2281,11 +2340,13 @@ export default function PortalPage() {
 
           {error && <div className="mo-error">{error}</div>}
 
-          <form onSubmit={handleAuth} className="mo-form">
+          <form onSubmit={handleAuth} className="mo-form" method="post" action="#">
             {isRegister && (
               <>
                 <input
                   className="mo-input"
+                  name="address"
+                  autoComplete="street-address"
                   placeholder="Property address"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
@@ -2311,6 +2372,8 @@ export default function PortalPage() {
             <input
               className="mo-input"
               type="email"
+              name="email"
+              autoComplete="email"
               placeholder="Email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -2319,6 +2382,8 @@ export default function PortalPage() {
             <input
               className="mo-input"
               type="password"
+              name="password"
+              autoComplete={isRegister ? "new-password" : "current-password"}
               placeholder="Password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -2334,8 +2399,18 @@ export default function PortalPage() {
                 required
               />
             )}
-            <button className="mo-btn mo-btn-primary" type="submit">
-              {isRegister ? "Create account" : "Sign in"}
+            <button
+              className={`mo-btn mo-btn-primary${authLoading ? " is-loading" : ""}`}
+              type="submit"
+              disabled={!hydrated || authLoading}
+            >
+              {authLoading
+                ? isRegister
+                  ? "Creating account"
+                  : "Signing in"
+                : isRegister
+                  ? "Create account"
+                  : "Sign in"}
             </button>
           </form>
 
@@ -2419,6 +2494,27 @@ export default function PortalPage() {
           }
           .mo-btn:hover {
             opacity: 0.85;
+          }
+          .mo-btn:disabled {
+            opacity: 0.6;
+            cursor: default;
+          }
+          .mo-btn.is-loading::before {
+            content: "";
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            margin-right: 8px;
+            vertical-align: -2px;
+            border: 2px solid currentColor;
+            border-right-color: transparent;
+            border-radius: 50%;
+            animation: mo-spin 0.7s linear infinite;
+          }
+          @keyframes mo-spin {
+            to {
+              transform: rotate(360deg);
+            }
           }
           .mo-btn-primary {
             background: #000000;
@@ -2777,7 +2873,7 @@ export default function PortalPage() {
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {it.name}
+                        {it.name}{(it.quantity ?? 1) > 1 ? ` ×${it.quantity}` : ""}
                       </span>
                     </div>
                   ))}
@@ -3024,7 +3120,7 @@ export default function PortalPage() {
                       />
                     )}
                     <div>
-                      <strong>{item.name}</strong>
+                      <strong>{item.name}{(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ""}</strong>
                       <div
                         className="mo-muted"
                         style={{
@@ -3236,11 +3332,11 @@ export default function PortalPage() {
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button
-                  className="mo-btn mo-btn-primary"
+                  className={`mo-btn mo-btn-primary${ordersLoading ? " is-loading" : ""}`}
                   onClick={handlePlaceAllOrders}
-                  disabled={ordersPlaced || items.filter((i) => i.disposition === "sell").length === 0}
+                  disabled={ordersLoading || ordersPlaced || items.filter((i) => i.disposition === "sell").length === 0}
                 >
-                  {ordersPlaced ? "✓ Listed" : "Post All Listings"}
+                  {ordersLoading ? "Listing..." : ordersPlaced ? "✓ Listed" : "Post All Listings"}
                 </button>
                 {ordersPlaced && (
                   <button
@@ -3365,8 +3461,31 @@ export default function PortalPage() {
                             }}
                           />
                         )}
-                        <div>
-                          <strong>{readyTitle}</strong>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <input
+                              type="text"
+                              value={readyTitle}
+                              aria-label={`Edit name for ${item.name}`}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => handleUpdateItemName(item.id, e.target.value)}
+                              style={{
+                                fontWeight: 700,
+                                fontSize: 14,
+                                color: "#111111",
+                                background: "transparent",
+                                border: "1px solid transparent",
+                                borderBottom: "1px dashed #d4d4d4",
+                                borderRadius: 4,
+                                padding: "2px 4px",
+                                width: "100%",
+                                maxWidth: 320,
+                              }}
+                            />
+                            {(item.quantity ?? 1) > 1 && (
+                              <span className="mo-tag" style={{ flexShrink: 0 }}>×{item.quantity}</span>
+                            )}
+                          </div>
                           <div className="mo-muted" style={{ marginTop: 4, color: "#111111", fontWeight: 600 }}>
                             Fair Avg Price: {fairPrice}$
                             {posted ? ` · Posted on ${posted.platform}` : ""}
@@ -3539,11 +3658,11 @@ export default function PortalPage() {
                       </div>
                     </div>
                     <button
-                      className={`mo-btn ${booked ? "mo-btn-secondary" : "mo-btn-primary"}`}
+                      className={`mo-btn ${booked ? "mo-btn-secondary" : "mo-btn-primary"}${bookingProviderId === p.id ? " is-loading" : ""}`}
                       onClick={() => handleBookJunkProvider(p)}
-                      disabled={booked}
+                      disabled={booked || bookingProviderId === p.id}
                     >
-                      {booked ? "Booked" : "Book Pickup"}
+                      {bookingProviderId === p.id ? "Booking..." : booked ? "Booked" : "Book Pickup"}
                     </button>
                   </li>
                 );
@@ -3555,9 +3674,19 @@ export default function PortalPage() {
                   .filter((i) => i.disposition === "remove")
                   .map((item) => (
                     <li key={item.id} className="mo-list-row">
-                      <div>
-                        <strong>{item.name}</strong>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        {(originalPhotos[item.id] || item.image_url) && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.image_url || originalPhotos[item.id]}
+                            alt={item.name}
+                            style={{ width: 48, height: 48, objectFit: "cover", borderRadius: 8, flexShrink: 0 }}
+                          />
+                        )}
+                        <div>
+                        <strong>{item.name}{(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ""}</strong>
                         <div className="mo-muted">{item.category} · Junk Pickup</div>
+                        </div>
                       </div>
                       <span className="mo-tag">Queued</span>
                     </li>
@@ -3583,10 +3712,20 @@ export default function PortalPage() {
                     .filter((i) => i.disposition === "donate")
                     .map((item) => (
                       <li key={item.id} className="mo-list-row">
-                        <div>
-                          <strong>{item.name}</strong>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          {(originalPhotos[item.id] || item.image_url) && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={item.image_url || originalPhotos[item.id]}
+                              alt={item.name}
+                              style={{ width: 48, height: 48, objectFit: "cover", borderRadius: 8, flexShrink: 0 }}
+                            />
+                          )}
+                          <div>
+                          <strong>{item.name}{(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ""}</strong>
                           <div className="mo-muted">
                             {item.category} · Est. ${item.estimated_value}
+                          </div>
                           </div>
                         </div>
                         <span className="mo-tag">Harbor Light</span>
@@ -3596,31 +3735,37 @@ export default function PortalPage() {
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                   <button
                     type="button"
-                    className="mo-btn mo-btn-primary"
+                    className={`mo-btn mo-btn-primary${harborLoading ? " is-loading" : ""}`}
+                    disabled={harborLoading}
                     onClick={async () => {
-                      const donateItems = items.filter((i) => i.disposition === "donate");
-                      await fetch("/api/harbor-light", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          propertyAddress: address,
-                          sellerName: fullName,
-                          sellerEmail: email,
-                          sellerPhone: phone || localStorage.getItem("movingon_user_phone") || "",
-                          preferredDates: selectedDates,
-                          items: donateItems.map((i) => ({
-                            id: i.id,
-                            name: i.name,
-                            category: i.category,
-                            condition: i.condition,
-                            estimatedValue: i.estimated_value,
-                          })),
-                        }),
-                      });
-                      alert("Harbor Light Project pickup requested!");
+                      setHarborLoading(true);
+                      try {
+                        const donateItems = items.filter((i) => i.disposition === "donate");
+                        await fetch("/api/harbor-light", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            propertyAddress: address,
+                            sellerName: fullName,
+                            sellerEmail: email,
+                            sellerPhone: phone || localStorage.getItem("movingon_user_phone") || "",
+                            preferredDates: selectedDates,
+                            items: donateItems.map((i) => ({
+                              id: i.id,
+                              name: i.name,
+                              category: i.category,
+                              condition: i.condition,
+                              estimatedValue: i.estimated_value,
+                            })),
+                          }),
+                        });
+                        alert("Harbor Light Project pickup requested!");
+                      } finally {
+                        setHarborLoading(false);
+                      }
                     }}
                   >
-                    Schedule Harbor Light Pickup
+                    {harborLoading ? "Scheduling..." : "Schedule Harbor Light Pickup"}
                   </button>
                   <button
                     type="button"
@@ -3657,7 +3802,7 @@ export default function PortalPage() {
           <div className="mo-panel">
             <h2 className="mo-h2">Your Reference Lists (PDF)</h2>
             <p className="mo-muted" style={{ marginBottom: 12 }}>
-              Download your Keep and Junk Pickup lists anytime to reference your decisions later.
+              Download your Keep, Sell, Donate, and Junk Pickup lists anytime to reference your decisions later.
             </p>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <button
@@ -3666,7 +3811,23 @@ export default function PortalPage() {
                 style={{ flex: 1, minWidth: 160 }}
                 onClick={() => handleDownloadDispositionPdf("keep")}
               >
-                Download Keep Items PDF ({items.filter((i) => i.disposition === "keep").length})
+                Download Keep Items PDF
+              </button>
+              <button
+                type="button"
+                className="mo-btn mo-btn-secondary"
+                style={{ flex: 1, minWidth: 160 }}
+                onClick={() => handleDownloadDispositionPdf("sell")}
+              >
+                Download Sell List PDF
+              </button>
+              <button
+                type="button"
+                className="mo-btn mo-btn-secondary"
+                style={{ flex: 1, minWidth: 160 }}
+                onClick={() => handleDownloadDispositionPdf("donate")}
+              >
+                Download Donate List PDF
               </button>
               <button
                 type="button"
@@ -3674,10 +3835,33 @@ export default function PortalPage() {
                 style={{ flex: 1, minWidth: 160 }}
                 onClick={() => handleDownloadDispositionPdf("remove")}
               >
-                Download Junk Pickup PDF ({items.filter((i) => i.disposition === "remove").length})
+                Download Junk Pickup PDF
               </button>
             </div>
           </div>
+
+          {confirmedPickups.length > 0 && (
+            <div className="mo-panel" style={{ borderColor: "#16a34a" }}>
+              <h2 className="mo-h2">Confirmed Pickups ({confirmedPickups.length})</h2>
+              <p className="mo-muted" style={{ marginBottom: 10 }}>
+                Buyers who confirmed a pickup window — you will be notified via email/SMS.
+              </p>
+              <ul className="mo-list">
+                {confirmedPickups.map((p) => (
+                  <li key={p.id} className="mo-list-row">
+                    <div>
+                      <strong>{p.itemName}</strong>
+                      <div className="mo-muted">
+                        Pickup: <strong>{p.confirmedDate}</strong>
+                        {p.price ? ` · $${roundToNearest5(p.price)}` : ""}
+                      </div>
+                    </div>
+                    <span className="mo-tag">Confirmed</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="mo-panel">
             <div className="mo-panel-head">
@@ -3926,9 +4110,9 @@ export default function PortalPage() {
           border-radius: 22px;
           overflow: hidden;
           width: 100%;
-          height: 68vh;
-          min-height: 440px;
-          max-height: 780px;
+          height: 44vh;
+          min-height: 260px;
+          max-height: 460px;
           box-shadow: 0 8px 28px rgba(0, 0, 0, 0.1);
         }
         .mo-video {
@@ -4159,6 +4343,26 @@ export default function PortalPage() {
         .mo-btn:disabled {
           opacity: 0.45;
           cursor: default;
+        }
+        .mo-btn.is-loading:disabled {
+          opacity: 0.8;
+        }
+        .mo-btn.is-loading::before {
+          content: "";
+          display: inline-block;
+          width: 12px;
+          height: 12px;
+          margin-right: 8px;
+          vertical-align: -2px;
+          border: 2px solid currentColor;
+          border-right-color: transparent;
+          border-radius: 50%;
+          animation: mo-spin 0.7s linear infinite;
+        }
+        @keyframes mo-spin {
+          to {
+            transform: rotate(360deg);
+          }
         }
         .mo-btn-primary {
           background: #111111;

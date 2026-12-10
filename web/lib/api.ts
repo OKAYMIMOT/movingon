@@ -36,6 +36,8 @@ export interface InventoryItem {
   disposition: string;
   image_url?: string;
   notes?: string | null;
+  /** Number of identical units stacked into this one entry (e.g. 6 matching chairs). */
+  quantity?: number;
 }
 
 export interface ClearanceReport {
@@ -123,6 +125,7 @@ export function createInventoryItem(
     confidence_score?: number;
     estimated_value?: number | null;
     image_url?: string | null;
+    quantity?: number;
   }
 ) {
   return apiFetch<InventoryItem>(

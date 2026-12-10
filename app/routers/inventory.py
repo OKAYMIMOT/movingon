@@ -28,6 +28,7 @@ class ItemCreate(BaseModel):
     video_id: int | None = None
     image_url: str | None = None
     notes: str | None = None
+    quantity: int = 1
 
 
 class ItemUpdate(BaseModel):
@@ -40,6 +41,7 @@ class ItemUpdate(BaseModel):
     requires_human_review: bool | None = None
     image_url: str | None = None
     notes: str | None = None
+    quantity: int | None = None
 
 
 class ItemResponse(BaseModel):
@@ -60,6 +62,7 @@ class ItemResponse(BaseModel):
     disposition: str
     image_url: str | None
     notes: str | None
+    quantity: int = 1
 
 
 def _needs_human_review(confidence_score: float, estimated_value: float | None) -> bool:
@@ -101,6 +104,7 @@ def create_inventory_item(
         estimated_value=payload.estimated_value,
         image_url=payload.image_url,
         notes=payload.notes,
+        quantity=max(1, payload.quantity),
     )
     db.add(item)
     db.commit()

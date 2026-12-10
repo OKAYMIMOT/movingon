@@ -148,7 +148,7 @@
     });
     if (!trigger) return false;
     trigger.click();
-    await sleep(300);
+    await sleep(450);
 
     const options = Array.from(
       document.querySelectorAll('div[role="option"], div[role="menuitem"], div[role="button"] span, span')
@@ -161,8 +161,9 @@
         return txt === lower || (lower.length > 3 && txt.includes(lower));
       });
       if (match) {
+        match.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
         match.click();
-        await sleep(200);
+        await sleep(300);
         return true;
       }
     }
@@ -230,7 +231,31 @@
 
   const isFacebook = window.location.hostname.includes("facebook.com");
   if (!isFacebook) {
-    showPill(`${progressPrefix}✓ Filled "${job.title}"`, true);
+    const host = window.location.hostname.toLowerCase();
+    const MARKETPLACE_ADAPTERS = [
+      { match: "craigslist.org", next: ["continue", "next"], submit: ["publish", "done with images", "continue"] },
+      { match: "offerup.com", next: ["next", "continue"], submit: ["post", "publish", "list item"] },
+      { match: "mercari.com", next: ["next", "continue"], submit: ["list", "list item", "publish"] },
+      { match: "poshmark.com", next: ["next", "continue"], submit: ["list this item", "list item", "publish"] },
+      { match: "nextdoor.com", next: ["next", "continue"], submit: ["post", "publish"] },
+      { match: "ebay.com", next: ["continue", "next"], submit: ["list it", "list item", "submit"] },
+    ];
+    const adapter = MARKETPLACE_ADAPTERS.find((a) => host.includes(a.match)) || {
+      next: ["next", "continue", "save and continue"],
+      submit: ["publish", "post", "list item", "list it", "submit"],
+    };
+
+    await sleep(300);
+    await waitForAndClick(adapter.next, 2500);
+    await sleep(600);
+    const published = await waitForAndClick(adapter.submit, 3500);
+    await sleep(1200);
+    showPill(
+      published
+        ? `${progressPrefix}✓ Published "${job.title}"`
+        : `${progressPrefix}✓ Filled "${job.title}" (review & submit)`,
+      true
+    );
     chrome.runtime.sendMessage({ type: "JOB_PUBLISHED", jobId: job.jobId });
     return;
   }
@@ -280,19 +305,33 @@
   }
 
   // STEP 2 -> STEP 3: Click Publish immediately (or Next -> Publish)
+  let clickedPublish = false;
   const alreadyPublish = findEnabledButtonByText(["publish"]);
   if (alreadyPublish) {
     alreadyPublish.click();
+    clickedPublish = true;
   } else {
     const clickedNext2 = await waitForAndClick(["next"], 6000);
     if (clickedNext2) {
-      await sleep(650);
+      await sleep(750);
     }
-    await waitForAndClick(["publish"], 10000);
+    clickedPublish = await waitForAndClick(["publish"], 12000);
   }
 
-  // Brief settle for publish request, then immediately advance to next item
-  await sleep(1600);
+  if (!clickedPublish) {
+    showPill(`${progressPrefix}⚠ Review & click Publish`, false);
+    return;
+  }
+
+  // Wait for Facebook's publish mutation to complete (URL leaves /create or up to 5s)
+  const publishStart = Date.now();
+  while (
+    Date.now() - publishStart < 5000 &&
+    window.location.pathname.includes("/marketplace/create")
+  ) {
+    await sleep(300);
+  }
+  await sleep(600);
   showPill(
     job.batchIndex < job.batchTotal
       ? `${progressPrefix}✓ Published! Next...`

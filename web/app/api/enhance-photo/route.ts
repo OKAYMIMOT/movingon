@@ -32,13 +32,14 @@ export async function POST(req: NextRequest) {
 
     const prompt = `Separate the real photographed "${itemName}" cleanly from its original background and place it centered on a clean contrasting studio backdrop for a Facebook Marketplace listing.
 RULES:
-1. STAY TRUE TO THE REAL ITEM: Keep the actual photographed "${itemName}" accurate to its real design, shape, color, material, and details. You may cleanly adjust lighting, exposure, and placement on the studio backdrop, but NEVER invent or substitute a completely different product.
-2. COMPLETE BACKGROUND & HAND REMOVAL: Always remove 100% of the original room, floor, walls, clutter, cords, surrounding furniture, and any human hands or fingers.
-3. CONTRASTING STUDIO BACKDROP:
+1. STAY TRUE TO THE REAL ITEM: Keep the actual photographed "${itemName}" 100% accurate to its real design, shape, color, material, and details. You may cleanly adjust lighting, exposure, and placement on the studio backdrop, but NEVER invent or substitute a different product.
+2. STRICT BRAND & LOGO HONESTY (CRITICAL): NEVER invent, guess, hallucinate, add, or alter any brand name, logo, badge, wordmark, or text on the item. Only preserve a brand logo or text if it is unmistakably clear and legible in the original photo. If a logo/label is blurry, partially visible, or absent, keep that area completely clean and unbranded — it is ALWAYS better to show NO brand than to show a wrong or misspelled brand.
+3. COMPLETE BACKGROUND & HAND REMOVAL: Always remove 100% of the original room, floor, walls, clutter, cords, surrounding furniture, and any human hands or fingers.
+4. CONTRASTING STUDIO BACKDROP:
    - Dark/brown/colored item -> bright warm off-white (#F4F3EF).
    - White/cream/silver/light item -> medium-dark slate charcoal (#3B4248).
    Add a soft, natural grounded contact shadow beneath it.
-4. NO CUT-OFFS: Keep 100% of the item uncropped with at least 12% clean studio margin on all 4 sides, no text, no watermarks, no borders.`;
+5. NO CUT-OFFS: Keep 100% of the item uncropped with at least 12% clean studio margin on all 4 sides, no added text, no watermarks, no borders.`;
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,

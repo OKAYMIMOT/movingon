@@ -164,6 +164,7 @@ class InventoryItem(Base):
     confidence_score: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
     requires_human_review: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     estimated_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     disposition: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
     image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
