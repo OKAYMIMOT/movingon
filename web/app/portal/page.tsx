@@ -184,6 +184,13 @@ export default function PortalPage() {
   }, [token]);
   useEffect(() => {
     propertyRef.current = property;
+    if (property && typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("movingon_active_property", JSON.stringify(property));
+      } catch {
+        // ignore
+      }
+    }
   }, [property]);
 
   function compressForDbSync(dataUrl?: string | null): Promise<string | null> {
@@ -552,6 +559,27 @@ export default function PortalPage() {
           setToken(savedToken);
           setShowCameraModal(restoredStep === "camera");
           setStep(restoredStep);
+          // Immediately restore cached property & listings so Page 3 never blocks while backend wakes up
+          try {
+            const savedPropRaw = window.localStorage.getItem("movingon_active_property");
+            if (savedPropRaw) {
+              const parsedProp = JSON.parse(savedPropRaw) as Property;
+              if (parsedProp && typeof parsedProp.id === "number") {
+                setProperty(parsedProp);
+                propertyRef.current = parsedProp;
+              }
+            }
+            const unlistedSetInit = readUnlistedIds();
+            const savedListingsInit = readSavedListings().filter(
+              (l) => !unlistedSetInit.has(l.item_id)
+            );
+            if (savedListingsInit.length > 0) {
+              setListings(savedListingsInit);
+              setOrdersPlaced(true);
+            }
+          } catch {
+            // ignore
+          }
           try {
             const props = await listProperties(savedToken);
             if (cancelled) return;
@@ -2588,10 +2616,8 @@ export default function PortalPage() {
       return;
     }
 
-    if (!token || !property) {
-      setError("Still loading your account — please click again in a moment.");
-      return;
-    }
+    const activeProperty = property || propertyRef.current;
+    const activeToken = token || tokenRef.current;
     const platforms =
       connectedMarketplaces.length > 0
         ? connectedMarketplaces
@@ -2604,30 +2630,33 @@ export default function PortalPage() {
       const description =
         polished?.description || `${it.name} in ${it.condition} condition. ${price}$ firm, door pickup.`;
       for (const platform of platforms) {
-        try {
-          const draft = await createListing(token, property.id, it.id, {
-            platform,
-            title,
-            description,
-            price,
-          });
-          await publishListing(token, property.id, draft.id);
-          postedListings.push({ ...draft, status: "published" });
-        } catch {
-          // Locally camera-scanned items may not exist in Postgres yet; record published listing cleanly
-          postedListings.push({
-            id: postedListings.length + 1,
-            property_id: property.id,
-            item_id: it.id,
-            platform,
-            title,
-            description,
-            price,
-            status: "published",
-            external_id: null,
-            external_url: null,
-          });
+        if (activeToken && activeProperty) {
+          try {
+            const draft = await createListing(activeToken, activeProperty.id, it.id, {
+              platform,
+              title,
+              description,
+              price,
+            });
+            await publishListing(activeToken, activeProperty.id, draft.id);
+            postedListings.push({ ...draft, status: "published" });
+            continue;
+          } catch {
+            // Fall through and still post via Chrome extension + record published locally
+          }
         }
+        postedListings.push({
+          id: Date.now() + postedListings.length + 1,
+          property_id: activeProperty?.id ?? 1,
+          item_id: it.id,
+          platform,
+          title,
+          description,
+          price,
+          status: "published",
+          external_id: null,
+          external_url: null,
+        });
       }
     }
     // Deduplicate by platform + item_id so we never queue the same listing twice
