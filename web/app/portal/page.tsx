@@ -54,21 +54,122 @@ export default function PortalPage() {
 
   function goToStep(nextStep: Step) {
     setStep((prev) => {
-      if (prev !== nextStep && typeof window !== "undefined") {
-        window.history.pushState({ moStep: nextStep }, "");
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem("movingon_portal_step", nextStep);
+        } catch {
+          // ignore
+        }
+        if (prev !== nextStep) {
+          window.history.pushState({ moStep: nextStep }, "");
+        }
       }
       return nextStep;
     });
   }
 
+  function readCachedItemImages(): Record<number, string> {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem("movingon_item_images");
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveCachedItemImages(list: Array<{ id: number; image_url?: string }>) {
+    if (typeof window === "undefined") return;
+    try {
+      const existing = readCachedItemImages();
+      let changed = false;
+      for (const it of list) {
+        if (it.image_url && existing[it.id] !== it.image_url) {
+          existing[it.id] = it.image_url;
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      const trimmed = Object.fromEntries(Object.entries(existing).slice(-40));
+      window.localStorage.setItem("movingon_item_images", JSON.stringify(trimmed));
+    } catch {
+      // ignore quota errors
+    }
+  }
+
+  function readUnlistedIds(): Set<number> {
+    if (typeof window === "undefined") return new Set();
+    try {
+      const raw = window.localStorage.getItem("movingon_unlisted_item_ids");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed.filter((x): x is number => typeof x === "number") : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function addUnlistedIds(ids: number[]) {
+    if (typeof window === "undefined" || ids.length === 0) return;
+    try {
+      const next = readUnlistedIds();
+      ids.forEach((id) => next.add(id));
+      window.localStorage.setItem("movingon_unlisted_item_ids", JSON.stringify(Array.from(next).slice(-200)));
+    } catch {
+      // ignore
+    }
+  }
+
+  function removeUnlistedIds(ids: number[]) {
+    if (typeof window === "undefined" || ids.length === 0) return;
+    try {
+      const next = readUnlistedIds();
+      ids.forEach((id) => next.delete(id));
+      window.localStorage.setItem("movingon_unlisted_item_ids", JSON.stringify(Array.from(next)));
+    } catch {
+      // ignore
+    }
+  }
+
+  function readSavedListings(): MarketplaceListing[] {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem("movingon_published_listings");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveListingsToStorage(next: MarketplaceListing[]) {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("movingon_published_listings", JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }
+
   // Browser Back button navigates to previous portal step instead of jumping out to Get Started
   useEffect(() => {
     if (typeof window === "undefined") return;
-    window.history.replaceState({ moStep: "camera" }, "");
+    const savedStep = window.localStorage.getItem("movingon_portal_step") as Step | null;
+    const initialStep: Step =
+      savedStep === "camera" || savedStep === "review" || savedStep === "schedule"
+        ? savedStep
+        : "camera";
+    window.history.replaceState({ moStep: initialStep }, "");
     const onPopState = (e: PopStateEvent) => {
       const target = e.state?.moStep as Step | undefined;
       if (target === "camera" || target === "review" || target === "schedule") {
         setStep(target);
+        try {
+          window.localStorage.setItem("movingon_portal_step", target);
+        } catch {
+          // ignore
+        }
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -137,10 +238,11 @@ export default function PortalPage() {
                 delete localDispositionRef.current[r.id];
               }
               const useLocal = Boolean(localDispositionRef.current[r.id]);
+              const cachedImages = readCachedItemImages();
               return {
                 ...r,
                 disposition: useLocal ? localDispositionRef.current[r.id].value : remoteDisp,
-                image_url: r.image_url || prevById.get(r.id)?.image_url,
+                image_url: r.image_url || prevById.get(r.id)?.image_url || cachedImages[r.id],
               };
             });
           const localPending = prev.filter(
@@ -222,6 +324,9 @@ export default function PortalPage() {
 
   useEffect(() => {
     itemsRef.current = items;
+    if (items.length > 0) {
+      saveCachedItemImages(items);
+    }
   }, [items]);
 
   // Listings, dates & junk removal state
@@ -377,6 +482,176 @@ export default function PortalPage() {
   const [polishedListings, setPolishedListings] = useState<
     Record<number, { title: string; description: string }>
   >({});
+  const sessionRestoredRef = useRef(false);
+
+  // Restore auth session, current step, pickup dates, active vs. removed listings, and cached thumbnails on refresh
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const savedToken = window.localStorage.getItem("movingon_auth_token");
+        const savedDemo = window.localStorage.getItem("movingon_demo_mode") === "true";
+        const savedEmail = window.localStorage.getItem("movingon_user_email") || "";
+        const savedPhone = window.localStorage.getItem("movingon_user_phone") || "";
+        const savedStep = window.localStorage.getItem("movingon_portal_step") as Step | null;
+        const savedDatesRaw = window.localStorage.getItem("movingon_selected_dates");
+        const savedDateTimesRaw = window.localStorage.getItem("movingon_date_times");
+        const savedPolishedRaw = window.localStorage.getItem("movingon_polished_listings");
+
+        if (savedEmail) setEmail(savedEmail);
+        if (savedPhone) setPhone(savedPhone);
+        if (savedDatesRaw) {
+          const parsedDates = JSON.parse(savedDatesRaw);
+          if (Array.isArray(parsedDates)) {
+            setSelectedDates(parsedDates.filter((d): d is string => typeof d === "string"));
+          }
+        }
+        if (savedDateTimesRaw) {
+          const parsedTimes = JSON.parse(savedDateTimesRaw);
+          if (parsedTimes && typeof parsedTimes === "object") {
+            setDateTimes(parsedTimes);
+          }
+        }
+        if (savedPolishedRaw) {
+          const parsedPolished = JSON.parse(savedPolishedRaw);
+          if (parsedPolished && typeof parsedPolished === "object") {
+            setPolishedListings(parsedPolished);
+          }
+        }
+
+        const restoredStep: Step =
+          savedStep === "camera" || savedStep === "review" || savedStep === "schedule"
+            ? savedStep
+            : "camera";
+
+        if (savedDemo && savedToken === "demo-token") {
+          setDemoMode(true);
+          setToken("demo-token");
+          setProperty({
+            id: 1,
+            name: "1420 Oakwood Ave, Portland, OR",
+            address: "1420 Oakwood Ave, Portland, OR",
+            owner_id: 1,
+            status: "active",
+          });
+          setProviders([
+            { id: 1, name: "Metro Junk & Estate Haulers", service_type: "junk_removal", contact_email: "dispatch@metrohaul.example" },
+            { id: 2, name: "ClearHome Eco Removal", service_type: "junk_removal", contact_email: "schedule@clearhome.example" },
+          ]);
+          const unlistedSet = readUnlistedIds();
+          const savedListings = readSavedListings().filter((l) => !unlistedSet.has(l.item_id));
+          setListings(savedListings);
+          if (savedListings.length > 0) setOrdersPlaced(true);
+          setShowCameraModal(restoredStep === "camera");
+          setStep(restoredStep);
+          return;
+        }
+
+        if (savedToken) {
+          setToken(savedToken);
+          setShowCameraModal(restoredStep === "camera");
+          setStep(restoredStep);
+          try {
+            const props = await listProperties(savedToken);
+            if (cancelled) return;
+            const activeProp = props[0] ?? null;
+            setProperty(activeProp);
+            if (activeProp) {
+              const [roomsRaw, existingItems, existingListings, provs] = await Promise.all([
+                listRooms(savedToken, activeProp.id),
+                listItems(savedToken, activeProp.id),
+                listListings(savedToken, activeProp.id),
+                listProviders(savedToken),
+              ]);
+              if (cancelled) return;
+              let rooms = roomsRaw;
+              if (rooms.length === 0) {
+                const defaultRoom = await createRoom(savedToken, activeProp.id, "Home Walkthrough");
+                rooms = [defaultRoom];
+              }
+              roomIdRef.current = rooms[0]?.id ?? null;
+
+              const unlistedSet = readUnlistedIds();
+              unlistedSet.forEach((id) => deletedIdsRef.current.add(id));
+              const cachedImages = readCachedItemImages();
+
+              const normalized = existingItems
+                .filter((it) => !unlistedSet.has(it.id))
+                .map((it) => ({
+                  ...it,
+                  disposition:
+                    it.disposition === "sell" ||
+                    it.disposition === "keep" ||
+                    it.disposition === "remove" ||
+                    it.disposition === "donate"
+                      ? it.disposition
+                      : "keep",
+                  image_url: it.image_url || cachedImages[it.id],
+                }));
+              if (normalized.length > 0) {
+                setItems(normalized);
+                itemsRef.current = normalized;
+              }
+
+              // Merge backend published listings + localStorage published listings, excluding any unlisted items
+              const validItemIds = new Set(normalized.map((it) => it.id));
+              const combined = [...existingListings, ...readSavedListings()].filter(
+                (l) => !unlistedSet.has(l.item_id) && validItemIds.has(l.item_id)
+              );
+              const seen = new Set<string>();
+              const activeListings = combined.filter((l) => {
+                const k = `${l.platform}::${l.item_id}`;
+                if (seen.has(k)) return false;
+                seen.add(k);
+                return true;
+              });
+              setListings(activeListings);
+              saveListingsToStorage(activeListings);
+              if (activeListings.length > 0) {
+                setOrdersPlaced(true);
+              }
+
+              setProviders(
+                provs.length > 0
+                  ? provs
+                  : [
+                      { id: 1, name: "1-800-GOT-JUNK? Local Crew", service_type: "junk_removal", contact_email: "dispatch@1800gotjunk.local" },
+                      { id: 2, name: "Junk King — Local Hauling", service_type: "junk_removal", contact_email: "schedule@junkking.local" },
+                      { id: 3, name: "College Hunks Hauling Junk", service_type: "junk_removal", contact_email: "pickup@collegehunks.local" },
+                    ]
+              );
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : "";
+            if (msg.includes("401") || msg.toLowerCase().includes("unauthorized") || msg.toLowerCase().includes("invalid token")) {
+              window.localStorage.removeItem("movingon_auth_token");
+              setToken(null);
+            }
+          }
+        }
+      } catch {
+        // ignore storage errors
+      } finally {
+        sessionRestoredRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist pickup dates, time windows, and polished listings across refreshes
+  useEffect(() => {
+    if (typeof window === "undefined" || !sessionRestoredRef.current) return;
+    try {
+      window.localStorage.setItem("movingon_selected_dates", JSON.stringify(selectedDates));
+      window.localStorage.setItem("movingon_date_times", JSON.stringify(dateTimes));
+      window.localStorage.setItem("movingon_polished_listings", JSON.stringify(polishedListings));
+    } catch {
+      // ignore storage errors
+    }
+  }, [selectedDates, dateTimes, polishedListings]);
   const [polishingListingId, setPolishingListingId] = useState<number | null>(
     null
   );
@@ -2135,6 +2410,13 @@ export default function PortalPage() {
       }
       const res = await login(email, password);
       setToken(res.access_token);
+      try {
+        window.localStorage.setItem("movingon_auth_token", res.access_token);
+        window.localStorage.setItem("movingon_demo_mode", "false");
+        window.localStorage.setItem("movingon_user_email", email);
+      } catch {
+        // ignore
+      }
 
       let props = await listProperties(res.access_token);
       if (isRegister && address.trim()) {
@@ -2157,18 +2439,31 @@ export default function PortalPage() {
           rooms = [defaultRoom];
         }
         roomIdRef.current = rooms[0]?.id ?? null;
+        const unlistedSet = readUnlistedIds();
+        const cachedImages = readCachedItemImages();
         if (existingItems.length > 0) {
-          const normalized = existingItems.map((it) => ({
-            ...it,
-            disposition:
-              it.disposition === "sell" || it.disposition === "keep" || it.disposition === "remove"
-                ? it.disposition
-                : "keep",
-          }));
+          const normalized = existingItems
+            .filter((it) => !unlistedSet.has(it.id))
+            .map((it) => ({
+              ...it,
+              disposition:
+                it.disposition === "sell" ||
+                it.disposition === "keep" ||
+                it.disposition === "remove" ||
+                it.disposition === "donate"
+                  ? it.disposition
+                  : "keep",
+              image_url: it.image_url || cachedImages[it.id],
+            }));
           setItems(normalized);
           itemsRef.current = normalized;
         }
-        setListings(existingListings);
+        const activeExisting = existingListings.filter((l) => !unlistedSet.has(l.item_id));
+        setListings(activeExisting);
+        saveListingsToStorage(activeExisting);
+        if (activeExisting.length > 0) {
+          setOrdersPlaced(true);
+        }
         setProviders(
           provs.length > 0
             ? provs
@@ -2192,6 +2487,12 @@ export default function PortalPage() {
     setError(null);
     setDemoMode(true);
     setToken("demo-token");
+    try {
+      window.localStorage.setItem("movingon_auth_token", "demo-token");
+      window.localStorage.setItem("movingon_demo_mode", "true");
+    } catch {
+      // ignore
+    }
     setProperty({
       id: 1,
       name: address.trim() || "1420 Oakwood Ave, Portland, OR",
@@ -2227,7 +2528,7 @@ export default function PortalPage() {
     }
   }
 
-  async function handlePlaceAllOrders() {
+  async function handlePlaceAllOrders(onlyItemIds?: number[]) {
     if (ordersLoading) return;
     if (
       selectedDates.length === 0 ||
@@ -2238,10 +2539,17 @@ export default function PortalPage() {
       );
       return;
     }
+    const publishedIds = new Set(
+      listings.filter((l) => l.status === "published").map((l) => l.item_id)
+    );
+    const sellItems =
+      Array.isArray(onlyItemIds) && onlyItemIds.length > 0
+        ? items.filter((it) => it.disposition === "sell" && onlyItemIds.includes(it.id))
+        : items.filter((it) => it.disposition === "sell" && !publishedIds.has(it.id));
+    if (sellItems.length === 0) return;
     setError(null);
     setOrdersLoading(true);
     try {
-    const sellItems = items.filter((it) => it.disposition === "sell");
     // Ensure every sell item has completed studio photo enhancement & copy before posting
     for (const it of sellItems) {
       if (autoPrepStatus[it.id] !== "ready") {
@@ -2251,7 +2559,7 @@ export default function PortalPage() {
     }
     if (demoMode) {
       const generated: MarketplaceListing[] = sellItems.map((it, i) => ({
-        id: i + 1,
+        id: Date.now() + i,
         property_id: property?.id ?? 1,
         item_id: it.id,
         platform: i % 2 === 0 ? "Facebook Marketplace" : "eBay",
@@ -2262,13 +2570,28 @@ export default function PortalPage() {
         external_id: null,
         external_url: null,
       }));
-      setListings(generated);
+      removeUnlistedIds(sellItems.map((it) => it.id));
+      setListings((prev) => {
+        const merged = [...prev, ...generated];
+        const seen = new Set<string>();
+        const deduped = merged.filter((l) => {
+          const k = `${l.platform}::${l.item_id}`;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        saveListingsToStorage(deduped);
+        return deduped;
+      });
       setOrdersPlaced(true);
       schedulePostedPhotoCleanup(sellItems.map((i) => i.id));
       return;
     }
 
-    if (!token || !property) return;
+    if (!token || !property) {
+      setError("Still loading your account — please click again in a moment.");
+      return;
+    }
     const platforms =
       connectedMarketplaces.length > 0
         ? connectedMarketplaces
@@ -2277,9 +2600,9 @@ export default function PortalPage() {
     for (const it of sellItems) {
       const polished = polishedListings[it.id];
       const title = polished?.title || it.name;
-      const description =
-        polished?.description || `${it.name} (${it.condition}) — Part of an estate sale.`;
       const price = roundToNearest5(it.estimated_value ?? 100);
+      const description =
+        polished?.description || `${it.name} in ${it.condition} condition. ${price}$ firm, door pickup.`;
       for (const platform of platforms) {
         try {
           const draft = await createListing(token, property.id, it.id, {
@@ -2315,7 +2638,19 @@ export default function PortalPage() {
       seenPostKeys.add(k);
       return true;
     });
-    setListings(uniquePostedListings);
+    removeUnlistedIds(sellItems.map((it) => it.id));
+    setListings((prev) => {
+      const merged = [...prev, ...uniquePostedListings];
+      const seen = new Set<string>();
+      const deduped = merged.filter((l) => {
+        const k = `${l.platform}::${l.item_id}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+      saveListingsToStorage(deduped);
+      return deduped;
+    });
     // Trigger MovingOn Chrome Extension and WAIT for ack before marking as published
     if (typeof window !== "undefined" && uniquePostedListings.length > 0) {
       const itemMap = new Map(sellItems.map((it) => [it.id, it]));
@@ -3550,33 +3885,47 @@ export default function PortalPage() {
                 </p>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button
-                  className={`mo-btn mo-btn-primary${ordersLoading ? " is-loading" : ""}`}
-                  onClick={handlePlaceAllOrders}
-                  disabled={
-                    ordersLoading ||
-                    ordersPlaced ||
-                    items.filter((i) => i.disposition === "sell").length === 0 ||
-                    selectedDates.length === 0 ||
-                    !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
-                  }
-                  title={
-                    selectedDates.length === 0 ||
-                    !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
-                      ? "Select at least one pickup date and time window in Section 2 first"
-                      : undefined
-                  }
-                >
-                  {ordersLoading ? "Listing..." : ordersPlaced ? "✓ Listed" : "Post All Listings"}
-                </button>
-                {(selectedDates.length === 0 ||
-                  !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))) &&
-                  !ordersPlaced && (
-                  <span style={{ fontSize: 12, color: "#b45309", alignSelf: "center" }}>
-                    Select pickup dates &amp; time in Section 2 to enable posting
-                  </span>
-                )}
-                {ordersPlaced && (
+                {(() => {
+                  const publishedIds = new Set(
+                    listings.filter((l) => l.status === "published").map((l) => l.item_id)
+                  );
+                  const unlistedSellItems = items.filter(
+                    (i) => i.disposition === "sell" && !publishedIds.has(i.id)
+                  );
+                  const hasUnlisted = unlistedSellItems.length > 0;
+                  const datesValid =
+                    selectedDates.length > 0 &&
+                    selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()));
+                  const btnLabel = ordersLoading
+                    ? "Listing..."
+                    : !hasUnlisted && listings.length > 0
+                    ? "✓ All Listed"
+                    : listings.length > 0 && hasUnlisted
+                    ? `Post ${unlistedSellItems.length} New ${unlistedSellItems.length === 1 ? "Listing" : "Listings"}`
+                    : "Post All Listings";
+                  return (
+                    <>
+                      <button
+                        className={`mo-btn mo-btn-primary${ordersLoading ? " is-loading" : ""}`}
+                        onClick={() => void handlePlaceAllOrders()}
+                        disabled={ordersLoading || !hasUnlisted || !datesValid}
+                        title={
+                          !datesValid
+                            ? "Select at least one pickup date and time window in Section 2 first"
+                            : undefined
+                        }
+                      >
+                        {btnLabel}
+                      </button>
+                      {!datesValid && hasUnlisted && (
+                        <span style={{ fontSize: 12, color: "#b45309", alignSelf: "center" }}>
+                          Select pickup dates &amp; time in Section 2 to enable posting
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
+                {(ordersPlaced || listings.length > 0) && (
                   <button
                     type="button"
                     className="mo-btn mo-btn-secondary"
@@ -3590,6 +3939,7 @@ export default function PortalPage() {
                           "*"
                         );
                       }
+                      addUnlistedIds(Array.from(unlistedItemIds));
                       unlistedItemIds.forEach((id) => deletedIdsRef.current.add(id));
                       setItems((prev) => {
                         const next = prev.filter((it) => !unlistedItemIds.has(it.id));
@@ -3607,6 +3957,7 @@ export default function PortalPage() {
                       }
                       setOrdersPlaced(false);
                       setListings([]);
+                      saveListingsToStorage([]);
                     }}
                   >
                     Unlist All Posts
@@ -3809,6 +4160,21 @@ export default function PortalPage() {
                         >
                           View Listing
                         </button>
+                        {!posted && (
+                          <button
+                            type="button"
+                            className="mo-btn mo-btn-primary"
+                            style={{ padding: "6px 12px", fontSize: 12 }}
+                            disabled={
+                              ordersLoading ||
+                              selectedDates.length === 0 ||
+                              !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
+                            }
+                            onClick={() => void handlePlaceAllOrders([item.id])}
+                          >
+                            {ordersLoading ? "Listing..." : "Post Listing"}
+                          </button>
+                        )}
                         {posted && (
                           <button
                             type="button"
@@ -3822,6 +4188,7 @@ export default function PortalPage() {
                                   "*"
                                 );
                               }
+                              addUnlistedIds([item.id]);
                               deletedIdsRef.current.add(item.id);
                               setItems((prev) => {
                                 const next = prev.filter((it) => it.id !== item.id);
@@ -3833,6 +4200,7 @@ export default function PortalPage() {
                               }
                               setListings((prev) => {
                                 const next = prev.filter((l) => l.item_id !== item.id);
+                                saveListingsToStorage(next);
                                 if (next.length === 0) setOrdersPlaced(false);
                                 return next;
                               });

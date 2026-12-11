@@ -84,7 +84,7 @@ Write a very short, chill, nonchalant, human-sounding seller reply (1 short sent
 7. Never spell out the word "dollars" — always write prices like ${roundedPrice}$ (number followed by $).
 8. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
 9. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, briefly decline and say the price is firm.
-10. Whenever discussing pickup, availability, or scheduling, include both the seller's exact available dates AND time windows (${datesText}) naturally without parentheses.
+10. Whenever discussing pickup, availability, or scheduling, phrase it like "It's available for pick up on ${datesText}" (never say "I can do local pickup on"), without parentheses.
 11. NEVER share or mention a street address or house number in your reply. If the buyer asks where pickup is, only mention the general area (${generalArea}).
 12. If the buyer confirms one of the available pickup dates/times, briefly confirm it like "Sounds good, let me know when you're heading over and I'll send the address." (never include an address in that message).
 
@@ -122,7 +122,7 @@ Return ONLY valid JSON (no markdown fences):
     return NextResponse.json({
       reply:
         parsed.reply ||
-        `Hey, still available. Pickup works ${datesText}.`,
+        `Hey, it's available for pick up on ${datesText}.`,
       pickupConfirmed,
       confirmedDate: parsed.confirmedDate || null,
       notifications,
