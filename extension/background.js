@@ -241,7 +241,7 @@ function tryInjectAutofill(tabId, url) {
       startedJobId === activeJob.jobId &&
       (safeUrl.includes("/marketplace/you/selling") || safeUrl.includes("/marketplace/item/"))
     ) {
-      startNextJob();
+      startNextJob(activeJob.jobId);
       return;
     }
     chrome.tabs.update(tabId, { url: targetUrl }).catch(() => {});
@@ -255,9 +255,10 @@ function tryInjectAutofill(tabId, url) {
   if (now - lastInjectAt < 800) return;
   lastInjectAt = now;
 
+  const watchedJobId = activeJob.jobId;
   if (jobWatchdog) clearTimeout(jobWatchdog);
   jobWatchdog = setTimeout(() => {
-    startNextJob();
+    startNextJob(watchedJobId);
   }, 90_000);
 
   chrome.scripting
@@ -305,7 +306,11 @@ function returnToMovingOnTab() {
   }
 }
 
-function startNextJob() {
+function startNextJob(expectedJobId = null) {
+  // Guard against double-advancing the same job (e.g. JOB_PUBLISHED timer + /marketplace/you/selling redirect)
+  if (expectedJobId && activeJob?.jobId !== expectedJobId) {
+    return;
+  }
   if (jobWatchdog) {
     clearTimeout(jobWatchdog);
     jobWatchdog = null;
@@ -343,7 +348,7 @@ function startNextJob() {
     scheduleWatchdog("post");
     // Generous 90s watchdog so slow FB uploads never get cut off mid-publish
     jobWatchdog = setTimeout(() => {
-      startNextJob();
+      startNextJob(jobIdForTimer);
     }, 90_000);
     // Fallback check in case the tab already finished loading or used SPA navigation
     setTimeout(() => {
@@ -910,9 +915,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg?.type === "JOB_PUBLISHED") {
     const tabId = sender?.tab?.id;
+    const doneJobId = msg.jobId;
     restorePostStateIfNeeded().then(() => {
-      if (tabId && tabId === activeTabId && msg.jobId === activeJob?.jobId) {
-        setTimeout(() => startNextJob(), 600);
+      if (tabId && tabId === activeTabId && doneJobId && doneJobId === activeJob?.jobId) {
+        setTimeout(() => startNextJob(doneJobId), 600);
       }
       sendResponse({ ok: true });
     });
