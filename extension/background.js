@@ -24,6 +24,28 @@ let startedUnlistKey = null;
 let startedJobId = null;
 let lastInjectAt = 0;
 
+function savePostState() {
+  chrome.storage.local.set({
+    movingon_post_state: {
+      jobQueue,
+      activeTabId,
+      activeJob,
+      movingOnTabId,
+    },
+  });
+}
+
+async function restorePostStateIfNeeded() {
+  if (activeJob || jobQueue.length > 0) return;
+  const data = await chrome.storage.local.get("movingon_post_state");
+  const st = data?.movingon_post_state;
+  if (!st) return;
+  if (Array.isArray(st.jobQueue)) jobQueue = st.jobQueue;
+  if (st.activeTabId != null) activeTabId = st.activeTabId;
+  if (st.activeJob) activeJob = st.activeJob;
+  if (st.movingOnTabId != null && movingOnTabId === null) movingOnTabId = st.movingOnTabId;
+}
+
 function saveUnlistState() {
   chrome.storage.local.set({
     movingon_unlist_state: {
@@ -196,6 +218,7 @@ function startNextJob() {
   if (jobQueue.length === 0) {
     activeJob = null;
     startedJobId = null;
+    chrome.storage.local.remove("movingon_post_state");
     // Automatically return focus to the MovingOn tab once all listings are published
     returnToMovingOnTab();
     return;
@@ -204,6 +227,7 @@ function startNextJob() {
   activeJob = jobQueue.shift();
   startedJobId = null;
   lastInjectAt = 0;
+  savePostState();
   const targetUrl =
     MARKETPLACE_URLS[activeJob.platform] || MARKETPLACE_URLS["Facebook Marketplace"];
 
@@ -214,6 +238,7 @@ function startNextJob() {
       return;
     }
     activeTabId = tab.id;
+    savePostState();
     // Generous 90s watchdog so slow FB uploads never get cut off mid-publish
     jobWatchdog = setTimeout(() => {
       startNextJob();
@@ -283,8 +308,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg?.type === "GET_JOB_FOR_TAB") {
     const tabId = sender?.tab?.id;
-    const job = tabId && tabId === activeTabId ? activeJob : null;
-    sendResponse({ job });
+    restorePostStateIfNeeded().then(() => {
+      const job = tabId && tabId === activeTabId ? activeJob : null;
+      sendResponse({ job });
+    });
     return true;
   }
 
@@ -657,19 +684,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg?.type === "JOB_STARTED") {
-    if (msg.jobId && msg.jobId === activeJob?.jobId) {
-      startedJobId = msg.jobId;
-    }
-    sendResponse({ ok: true });
+    restorePostStateIfNeeded().then(() => {
+      if (msg.jobId && msg.jobId === activeJob?.jobId) {
+        startedJobId = msg.jobId;
+      }
+      sendResponse({ ok: true });
+    });
     return true;
   }
 
   if (msg?.type === "JOB_PUBLISHED") {
     const tabId = sender?.tab?.id;
-    if (tabId && tabId === activeTabId && msg.jobId === activeJob?.jobId) {
-      setTimeout(() => startNextJob(), 600);
-    }
-    sendResponse({ ok: true });
+    restorePostStateIfNeeded().then(() => {
+      if (tabId && tabId === activeTabId && msg.jobId === activeJob?.jobId) {
+        setTimeout(() => startNextJob(), 600);
+      }
+      sendResponse({ ok: true });
+    });
     return true;
   }
 });
@@ -687,19 +718,21 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
       }
     });
   }
-  if (tabId !== activeTabId || !activeJob) return;
+  restorePostStateIfNeeded().then(() => {
+    if (tabId !== activeTabId || !activeJob) return;
 
-  if (changeInfo.status === "complete") {
-    tryInjectAutofill(tabId, tab?.url);
-  } else if (changeInfo.url && changeInfo.url.includes("/marketplace/create")) {
-    // Handle Facebook SPA route transitions that don't fire status="complete"
-    setTimeout(() => {
-      chrome.tabs.get(tabId, (t) => {
-        if (chrome.runtime.lastError || !t) return;
-        tryInjectAutofill(t.id, t.url);
-      });
-    }, 900);
-  }
+    if (changeInfo.status === "complete") {
+      tryInjectAutofill(tabId, tab?.url);
+    } else if (changeInfo.url && changeInfo.url.includes("/marketplace/create")) {
+      // Handle Facebook SPA route transitions that don't fire status="complete"
+      setTimeout(() => {
+        chrome.tabs.get(tabId, (t) => {
+          if (chrome.runtime.lastError || !t) return;
+          tryInjectAutofill(t.id, t.url);
+        });
+      }, 900);
+    }
+  });
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
