@@ -152,6 +152,32 @@ export default function PortalPage() {
     }
   }
 
+  function readSavedItems(): Array<InventoryItem & { image_url?: string }> {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem("movingon_saved_items");
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      const cachedImages = readCachedItemImages();
+      return parsed.map((it) => ({
+        ...it,
+        image_url: it.image_url || cachedImages[it.id],
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  function saveItemsToStorage(list: Array<InventoryItem & { image_url?: string }>) {
+    if (typeof window === "undefined") return;
+    try {
+      const slim = list.map(({ image_url: _img, ...rest }) => rest);
+      window.localStorage.setItem("movingon_saved_items", JSON.stringify(slim));
+    } catch {
+      // ignore
+    }
+  }
+
   // Browser Back button navigates to previous portal step instead of jumping out to Get Started
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -333,6 +359,9 @@ export default function PortalPage() {
     itemsRef.current = items;
     if (items.length > 0) {
       saveCachedItemImages(items);
+    }
+    if (sessionRestoredRef.current) {
+      saveItemsToStorage(items);
     }
   }, [items]);
 
@@ -559,7 +588,9 @@ export default function PortalPage() {
           setToken(savedToken);
           setShowCameraModal(restoredStep === "camera");
           setStep(restoredStep);
-          // Immediately restore cached property & listings so Page 3 never blocks while backend wakes up
+          // Immediately restore cached property, items, & published listings so Page 3 shows everything right away on refresh
+          const unlistedSetInit = readUnlistedIds();
+          unlistedSetInit.forEach((id) => deletedIdsRef.current.add(id));
           try {
             const savedPropRaw = window.localStorage.getItem("movingon_active_property");
             if (savedPropRaw) {
@@ -569,7 +600,11 @@ export default function PortalPage() {
                 propertyRef.current = parsedProp;
               }
             }
-            const unlistedSetInit = readUnlistedIds();
+            const savedItemsInit = readSavedItems().filter((it) => !unlistedSetInit.has(it.id));
+            if (savedItemsInit.length > 0) {
+              setItems(savedItemsInit);
+              itemsRef.current = savedItemsInit;
+            }
             const savedListingsInit = readSavedListings().filter(
               (l) => !unlistedSetInit.has(l.item_id)
             );
@@ -603,8 +638,9 @@ export default function PortalPage() {
               const unlistedSet = readUnlistedIds();
               unlistedSet.forEach((id) => deletedIdsRef.current.add(id));
               const cachedImages = readCachedItemImages();
+              const localSavedItems = readSavedItems().filter((it) => !unlistedSet.has(it.id));
 
-              const normalized = existingItems
+              const remoteNormalized = existingItems
                 .filter((it) => !unlistedSet.has(it.id))
                 .map((it) => ({
                   ...it,
@@ -617,15 +653,20 @@ export default function PortalPage() {
                       : "keep",
                   image_url: it.image_url || cachedImages[it.id],
                 }));
-              if (normalized.length > 0) {
-                setItems(normalized);
-                itemsRef.current = normalized;
+              const remoteIds = new Set(remoteNormalized.map((it) => it.id));
+              // Keep any locally-scanned items not yet in Postgres alongside backend items
+              const mergedItems = [
+                ...remoteNormalized,
+                ...localSavedItems.filter((it) => !remoteIds.has(it.id)),
+              ];
+              if (mergedItems.length > 0) {
+                setItems(mergedItems);
+                itemsRef.current = mergedItems;
               }
 
               // Merge backend published listings + localStorage published listings, excluding any unlisted items
-              const validItemIds = new Set(normalized.map((it) => it.id));
               const combined = [...existingListings, ...readSavedListings()].filter(
-                (l) => !unlistedSet.has(l.item_id) && validItemIds.has(l.item_id)
+                (l) => !unlistedSet.has(l.item_id)
               );
               const seen = new Set<string>();
               const activeListings = combined.filter((l) => {
@@ -4062,10 +4103,38 @@ export default function PortalPage() {
             )}
 
             <ul className="mo-list">
-              {items
-                .filter((i) => i.disposition === "sell")
-                .map((item) => {
-                  const posted = ordersPlaced ? listings.find((l) => l.item_id === item.id) : undefined;
+              {(() => {
+                const sellItemsList = items.filter((i) => i.disposition === "sell");
+                const sellItemIds = new Set(sellItemsList.map((i) => i.id));
+                const cachedImgs = readCachedItemImages();
+                // Always include any published MovingOn listings even if their InventoryItem isn't in `items` yet
+                const publishedOnlyItems: Array<InventoryItem & { image_url?: string }> = [];
+                const seenExtraIds = new Set<number>();
+                for (const l of listings) {
+                  if (
+                    l.status === "published" &&
+                    !sellItemIds.has(l.item_id) &&
+                    !seenExtraIds.has(l.item_id)
+                  ) {
+                    seenExtraIds.add(l.item_id);
+                    publishedOnlyItems.push({
+                      id: l.item_id,
+                      property_id: l.property_id,
+                      room_id: roomIdRef.current ?? 1,
+                      name: l.title,
+                      category: "Household Item",
+                      condition: "good",
+                      disposition: "sell",
+                      estimated_value: l.price,
+                      confidence_score: 1.0,
+                      requires_human_review: false,
+                      image_url: cachedImgs[l.item_id],
+                    });
+                  }
+                }
+                return [...sellItemsList, ...publishedOnlyItems];
+              })().map((item) => {
+                  const posted = listings.find((l) => l.item_id === item.id && l.status === "published");
                   const fairPrice = roundToNearest5(item.estimated_value ?? 100);
                   const polished = polishedListings[item.id];
                   const readyTitle =
