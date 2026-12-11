@@ -6,6 +6,26 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-11 - Live AI Seller Perfection, Full Batch Publishing Fix, Photo Retention & Page 3 Refresh Persistence
+* **Accomplished**:
+  * **AI Seller & Product Description Refinement (`web/app/api/marketplace-reply/route.ts`, `web/app/api/marketplace-listing/route.ts`, `app/services/listing_copy.py`)**:
+    * Made AI seller replies and product descriptions shorter, more concise, and nonchalant; removed all estate-sale mentions across listing copy and seller replies.
+    * Enforced clean sentence formatting/capitalization/punctuation, removed parentheses `()` around pickup times, and standardized pickup phrasing to `"It's available for pick up on <date> from <time>"`.
+  * **Live Facebook Messenger & Mini Chat Popup AI Seller (`extension/messenger_responder.js`, `extension/background.js`, `extension/manifest.json`, `extension/popup.html`, `extension/popup.js`)**:
+    * Expanded `manifest.json` matches for SPA navigation on `facebook.com/*` and `messenger.com/*`; added popup AI Seller toggle, live reply stats, and **Open Marketplace Inbox** button plus 1-minute `movingon_inbox_poll` alarm.
+    * Replaced brittle container lookups with `findChatContainer(composer)` (walks up the DOM from the composer so both bottom-right mini chat popups and full-page Messenger work identically), added conversation history extraction, filtered out Meta scam notices and `· buyer` labels, and moved the status pill to bottom-left.
+    * Fixed doubled text insertion (removed bubbling `ClipboardEvent("paste")` in favor of a single `document.execCommand("insertText")` with duplication guard), stopped self-reply loops (saturated blue/purple seller bubble detection + `movingon_sent_texts` tracking + 20s per-thread cooldown), added a 28–33s natural human reply delay, added `MAIN`-world `CLICK_MESSENGER_SEND` (invoking React `onClick`/`onPress` + pointer/mouse events + Enter fallback), and guarded `chrome.storage` against invalidated extension contexts on reload.
+  * **Batch Auto-Posting & Unlist Reliability (`extension/background.js`)**:
+    * Fixed a double-advance race condition in `startNextJob(expectedJobId)` where `tryInjectAutofill` (`/marketplace/you/selling` redirect) and `JOB_PUBLISHED` (`setTimeout`) both advanced the queue and skipped every other listing (2/4 → now 4/4 reliably).
+    * Added `chrome.runtime.onInstalled` auto-reinjection of `bridge.js` into open MovingOn tabs so **Post All Listings** and **Unlist All Posts** never disconnect after an extension reload.
+    * Synced all updated extension files to `C:\Users\miles\Downloads\MovingOn-Auto-Poster` and `C:\Users\miles\Desktop\MovingOn-Auto-Poster`.
+  * **Photo Retention & Page 3 Refresh Persistence (`app/routers/listings.py`, `app/worker.py`, `app/routers/inventory.py`, `web/app/portal/page.tsx`)**:
+    * Disabled automatic post-publish photo deletion in `app/routers/listings.py` and `app/worker.py`; photos now stay permanently saved in Postgres & S3/R2 until sold or explicitly deleted by the user on Page 3 (`delete_inventory_item` handles S3/R2 cleanup on delete).
+    * Persisted auth token, active property, current step, scanned items (`movingon_saved_items`), item thumbnails (`movingon_item_images`), pickup dates/times, polished copy, published listings (`movingon_published_listings`), and unlisted item IDs (`movingon_unlisted_item_ids`) in `localStorage` so Page 3 stays logged in and displays all listed/unlisted items across refreshes.
+    * Added **Post N New Listings** batch button and per-item **Post Listing** button for newly scanned items added after earlier items are already listed, and gated marking items published on `MOVINGON_POST_LISTINGS_ACK`.
+* **Commits**: `4fbb9a0`..`4e44375` (pushed to `main`, deployed on Vercel & Render).
+* **Verified**: `pytest tests/test_listings.py` (`1 passed`), `npx tsc --noEmit` (0 errors), `node --check` on extension scripts (0 errors), live end-to-end Facebook Marketplace publishing, unlisting, and AI Seller verified working.
+
 ## 2026-12-10 (Late) - Full End-to-End Post All / Unlist All, Live AI Seller Messenger Responder & Step 3 Polish
 * **Accomplished**:
   * **Chrome Extension End-to-End Automation (`extension/manifest.json`, `extension/background.js`, `extension/autofill.js`, `extension/unlist.js`, `extension/bridge.js`, `extension/messenger_responder.js`, `extension/icons/*`)**:
