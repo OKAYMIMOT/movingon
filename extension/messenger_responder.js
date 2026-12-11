@@ -5,6 +5,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const repliedKeys = new Set();
   const failedAttempts = new Map();
+  const lastReplySentByThread = new Map();
   let isReplying = false;
   let lastUnreadClickAt = 0;
 
@@ -90,7 +91,7 @@
       return true;
     }
     if (
-      /^(view listing|mark as sold|mark as pending|rate buyer|more options|buyer is asking about|you listed this|end-to-end encrypted|messages and calls are secured|create a plan|suggested replies)/i.test(
+      /^(view listing|view buyer|mark as sold|mark as pending|rate buyer|more options|buyer is asking about|you listed this|end-to-end encrypted|messages and calls are secured|create a plan|suggested replies|beware of common scams|watch out for fake emails|learn more|message sent)/i.test(
         txt
       )
     ) {
@@ -137,15 +138,18 @@
       const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
       if (isNoiseText(txt)) continue;
 
+      const distFromLeft = r.left - mainRect.left;
+      const distFromRight = mainRect.right - r.right;
       const centerX = r.left + r.width / 2;
-      // Ignore centered system notices (e.g. "You can now rate each other")
+      // Ignore centered system notices / scam warning cards
       const isCenteredNotice =
-        Math.abs(centerX - midX) < 35 &&
-        r.left > mainRect.left + mainRect.width * 0.18 &&
-        r.right < mainRect.right - mainRect.width * 0.18;
+        Math.abs(centerX - midX) < 40 &&
+        distFromLeft > mainRect.width * 0.16 &&
+        distFromRight > mainRect.width * 0.16;
       if (isCenteredNotice) continue;
 
-      const role = centerX < midX ? "buyer" : "seller";
+      // Seller bubbles sit closer to the right edge; buyer bubbles sit closer to the left edge
+      const role = distFromLeft < distFromRight ? "buyer" : "seller";
 
       const sig = `${Math.round(r.top)}::${role}::${txt}`;
       if (seenTexts.has(sig)) continue;
@@ -247,7 +251,15 @@
     composer.click();
     await sleep(150);
 
-    // 1. Primary: Lexical-native synthetic paste event (updates Lexical internal state reliably)
+    // Clear any leftover draft text before inserting
+    if ((composer.textContent || "").trim().length > 0) {
+      document.execCommand("selectAll", false, null);
+      document.execCommand("delete", false, null);
+      await sleep(100);
+    }
+
+    // Use a single Lexical-native paste event (never double-insert)
+    let inserted = false;
     try {
       const dt = new DataTransfer();
       dt.setData("text/plain", replyText);
@@ -257,22 +269,15 @@
         clipboardData: dt,
       });
       composer.dispatchEvent(pasteEvent);
+      await sleep(350);
+      inserted = (composer.textContent || "").trim().length > 0;
     } catch {
-      // fallback below
+      inserted = false;
     }
-    await sleep(200);
 
-    // 2. Fallback: execCommand insertText if paste did not populate the composer
-    if (!(composer.textContent || "").trim()) {
-      document.execCommand("selectAll", false, null);
+    // Only use execCommand fallback if paste left the composer completely empty
+    if (!inserted) {
       document.execCommand("insertText", false, replyText);
-      composer.dispatchEvent(
-        new InputEvent("input", {
-          bubbles: true,
-          data: replyText,
-          inputType: "insertText",
-        })
-      );
       await sleep(250);
     }
 
@@ -369,6 +374,12 @@
       return;
     }
 
+    const threadPath = window.location.pathname;
+    const lastSentAt = lastReplySentByThread.get(threadPath) || 0;
+    if (Date.now() - lastSentAt < 15000) {
+      return;
+    }
+
     const lastFail = failedAttempts.get(latestIncoming.threadKey) || 0;
     if (Date.now() - lastFail < 15000) return;
 
@@ -419,6 +430,7 @@
         log("Got reply from API:", replyText);
         const sent = await sendReplyInMessenger(replyText);
         if (sent) {
+          lastReplySentByThread.set(threadPath, Date.now());
           repliedKeys.add(latestIncoming.threadKey);
           const nextKeys = [...savedKeys.slice(-100), latestIncoming.threadKey];
           chrome.storage.local.set({ movingon_replied_keys: nextKeys });
