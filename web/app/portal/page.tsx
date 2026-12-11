@@ -3409,6 +3409,11 @@ export default function PortalPage() {
       {step === "review" && (
         <main className="mo-main">
           <div className="mo-panel">
+            {error && (
+              <div className="mo-error" style={{ marginBottom: 12 }}>
+                {error}
+              </div>
+            )}
             <div className="mo-panel-head">
               <div>
                 <h2 className="mo-h2">Review Detected Items</h2>
@@ -3814,6 +3819,11 @@ export default function PortalPage() {
           </div>
 
           <div className="mo-panel">
+            {error && (
+              <div className="mo-error" style={{ marginBottom: 12 }}>
+                {error}
+              </div>
+            )}
             <div className="mo-panel-head">
               <div>
                 <h2 className="mo-h2">1. Place Marketplace Orders</h2>
@@ -4558,6 +4568,11 @@ export default function PortalPage() {
           )}
 
           <div className="mo-panel">
+            {error && (
+              <div className="mo-error" style={{ marginBottom: 12 }}>
+                {error}
+              </div>
+            )}
             <div className="mo-panel-head">
               <div>
                 <h2 className="mo-h2">4. AI Marketplace Auto-Responder (Test Example)</h2>
