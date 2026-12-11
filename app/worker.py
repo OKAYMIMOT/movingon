@@ -72,9 +72,7 @@ def publish_listing_to_marketplace(listing_id: int) -> dict:
         listing.status = "published"
         db.commit()
 
-        # Auto-delete stored item photo 5 minutes after marketplace publish
-        if listing.item_id is not None:
-            cleanup_item_photo.apply_async(args=[listing.item_id], countdown=300)
+        # Keep item photos saved until sold or explicitly deleted by the user on Page 3.
 
         return {"status": "published", "listing_id": listing_id, "platform": listing.platform}
     finally:

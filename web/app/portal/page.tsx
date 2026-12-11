@@ -2667,19 +2667,6 @@ export default function PortalPage() {
       seenPostKeys.add(k);
       return true;
     });
-    removeUnlistedIds(sellItems.map((it) => it.id));
-    setListings((prev) => {
-      const merged = [...prev, ...uniquePostedListings];
-      const seen = new Set<string>();
-      const deduped = merged.filter((l) => {
-        const k = `${l.platform}::${l.item_id}`;
-        if (seen.has(k)) return false;
-        seen.add(k);
-        return true;
-      });
-      saveListingsToStorage(deduped);
-      return deduped;
-    });
     // Trigger MovingOn Chrome Extension and WAIT for ack before marking as published
     if (typeof window !== "undefined" && uniquePostedListings.length > 0) {
       const itemMap = new Map(sellItems.map((it) => [it.id, it]));
@@ -2699,7 +2686,7 @@ export default function PortalPage() {
             autoSubmit: true,
             selectedDates,
             dateTimes,
-            propertyAddress: property?.address || "",
+            propertyAddress: activeProperty?.address || "",
             listings: uniquePostedListings.map((l) => ({
               platform: l.platform,
               title: l.title,
@@ -2725,6 +2712,19 @@ export default function PortalPage() {
         );
         return;
       }
+      removeUnlistedIds(sellItems.map((it) => it.id));
+      setListings((prev) => {
+        const merged = [...prev, ...uniquePostedListings];
+        const seen = new Set<string>();
+        const deduped = merged.filter((l) => {
+          const k = `${l.platform}::${l.item_id}`;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        saveListingsToStorage(deduped);
+        return deduped;
+      });
       setOrdersPlaced(true);
     }
     // Server-side Celery task purges S3/R2 photos 5m after marketplace publish; keep UI thumbnails intact during active session

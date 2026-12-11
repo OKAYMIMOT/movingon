@@ -188,6 +188,9 @@ def delete_inventory_item(
     )
     if item is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    if item.image_url and item.image_url.startswith("http"):
+        from app.storage import delete_object_by_url
+        delete_object_by_url(item.image_url)
     db.delete(item)
     db.commit()
     record_audit_log(

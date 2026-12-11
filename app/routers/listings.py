@@ -125,11 +125,7 @@ def publish_listing(
     except Exception:
         pass
 
-    # Works on Render Free Plan (no Celery/Redis required): purge stored photo 5 mins after publish
-    if listing.item_id is not None:
-        timer = threading.Timer(300.0, _purge_item_photo_after_publish, args=[listing.item_id])
-        timer.daemon = True
-        timer.start()
+    # Keep item photos saved in Postgres & S3/R2 until sold or explicitly deleted by the user on Page 3.
 
     record_audit_log(
         db,
