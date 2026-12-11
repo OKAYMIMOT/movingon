@@ -313,26 +313,46 @@
       return false;
     }
 
-    const sendBtn = Array.from(
-      document.querySelectorAll(
-        'div[role="button"][aria-label*="Press enter to send" i], div[role="button"][aria-label*="Send" i], button[aria-label*="Send" i]'
-      )
-    ).find((el) => {
+    const composerRect = composer.getBoundingClientRect();
+    const allButtons = Array.from(
+      document.querySelectorAll('div[role="button"], button, span[role="button"]')
+    ).filter((el) => {
       if (!isVisible(el)) return false;
-      const label = (el.getAttribute("aria-label") || "").toLowerCase();
-      return (
-        !label.includes("like") &&
-        !label.includes("voice") &&
-        !label.includes("sticker") &&
-        !label.includes("audio")
-      );
+      const r = el.getBoundingClientRect();
+      // Must be on the same horizontal row as the composer and to its right
+      return Math.abs(r.top - composerRect.top) < 60 && r.left >= composerRect.right - 25;
     });
 
+    const sendBtn =
+      allButtons.find((el) => {
+        const label = (el.getAttribute("aria-label") || "").toLowerCase();
+        return (
+          (label.includes("press enter to send") || label.includes("send")) &&
+          !label.includes("like") &&
+          !label.includes("voice") &&
+          !label.includes("sticker") &&
+          !label.includes("audio")
+        );
+      }) || allButtons[allButtons.length - 1];
+
     if (sendBtn) {
-      log("Clicking Send button:", sendBtn.getAttribute("aria-label"));
+      log("Clicking Send button:", sendBtn.getAttribute("aria-label") || "rightmost-composer-btn");
+      const r = sendBtn.getBoundingClientRect();
+      const cx = Math.round(r.left + r.width / 2);
+      const cy = Math.round(r.top + r.height / 2);
+      const mOpts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0 };
+      sendBtn.dispatchEvent(new PointerEvent("pointerdown", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 1 }));
+      sendBtn.dispatchEvent(new MouseEvent("mousedown", { ...mOpts, buttons: 1 }));
+      sendBtn.dispatchEvent(new PointerEvent("pointerup", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 0 }));
+      sendBtn.dispatchEvent(new MouseEvent("mouseup", { ...mOpts, buttons: 0 }));
       sendBtn.click();
-    } else {
-      log("Pressing Enter in composer");
+      await sleep(400);
+    }
+
+    // If composer still has text, press Enter as fallback
+    if ((composer.textContent || "").trim().length > 0) {
+      log("Composer still has text, pressing Enter fallback");
+      composer.focus();
       const enterOpts = {
         key: "Enter",
         code: "Enter",
@@ -342,11 +362,14 @@
         cancelable: true,
       };
       composer.dispatchEvent(new KeyboardEvent("keydown", enterOpts));
+      composer.dispatchEvent(new KeyboardEvent("keypress", enterOpts));
       composer.dispatchEvent(new KeyboardEvent("keyup", enterOpts));
+      await sleep(400);
     }
 
-    await sleep(500);
-    return true;
+    const cleared = (composer.textContent || "").trim().length === 0;
+    log("Message sent (composer cleared):", cleared);
+    return cleared;
   }
 
   async function executeReplyNow(threadPath) {
