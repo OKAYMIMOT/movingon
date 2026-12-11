@@ -3,7 +3,7 @@
   "name": "MovingOn",
   "version": "1.0.0",
   "description": "Automatically fills and publishes your MovingOn estate sale listings to Facebook Marketplace, Craigslist, OfferUp, Mercari, Poshmark, Nextdoor, and eBay.",
-  "permissions": ["tabs", "storage", "scripting"],
+  "permissions": ["tabs", "storage", "unlimitedStorage", "scripting", "alarms"],
   "host_permissions": [
     "https://movingon-nine.vercel.app/*",
     "https://*.vercel.app/*",

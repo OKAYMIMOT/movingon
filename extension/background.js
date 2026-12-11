@@ -74,6 +74,38 @@ async function restoreUnlistStateIfNeeded() {
   if (st.movingOnTabId != null && movingOnTabId === null) movingOnTabId = st.movingOnTabId;
 }
 
+function scheduleWatchdog(kind) {
+  chrome.alarms.clear("movingon_watchdog", () => {
+    chrome.alarms.create("movingon_watchdog", { delayInMinutes: 1 });
+  });
+  chrome.storage.local.set({ movingon_watchdog_kind: kind });
+}
+
+function clearWatchdog() {
+  chrome.alarms.clear("movingon_watchdog");
+  chrome.storage.local.remove("movingon_watchdog_kind");
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm?.name !== "movingon_watchdog") return;
+  chrome.storage.local.get("movingon_watchdog_kind", (res) => {
+    const kind = res?.movingon_watchdog_kind;
+    if (kind === "post") {
+      restorePostStateIfNeeded().then(() => {
+        if (jobQueue.length > 0 || activeJob) {
+          startNextJob();
+        }
+      });
+    } else if (kind === "unlist") {
+      restoreUnlistStateIfNeeded().then(() => {
+        if (unlistAllMode || unlistQueue.length > 0) {
+          startNextUnlistJob();
+        }
+      });
+    }
+  });
+});
+
 function startNextUnlistJob() {
   if (unlistWatchdog) {
     clearTimeout(unlistWatchdog);
@@ -88,6 +120,7 @@ function startNextUnlistJob() {
     if (unlistQueue.length === 0) {
       activeUnlistTitle = null;
       startedUnlistKey = null;
+      clearWatchdog();
       chrome.storage.local.remove("movingon_unlist_state");
       returnToMovingOnTab();
       return;
@@ -97,7 +130,8 @@ function startNextUnlistJob() {
     startedUnlistKey = null;
     saveUnlistState();
   }
-  const targetUrl = "https://www.facebook.com/marketplace/you/selling";
+  // Unique query param guarantees a full reload every single iteration
+  const targetUrl = `https://www.facebook.com/marketplace/you/selling?mo_unlist=${unlistIndex}_${Date.now()}`;
 
   const onTabReady = (tab) => {
     if (!tab?.id) {
@@ -106,6 +140,7 @@ function startNextUnlistJob() {
     }
     unlistTabId = tab.id;
     saveUnlistState();
+    scheduleWatchdog("unlist");
     unlistWatchdog = setTimeout(() => {
       startNextUnlistJob();
     }, 45_000);
@@ -116,9 +151,6 @@ function startNextUnlistJob() {
       if (chrome.runtime.lastError || !existingTab) {
         unlistTabId = null;
         chrome.tabs.create({ url: targetUrl, active: true }, onTabReady);
-      } else if ((existingTab.url || "").includes("/marketplace/you/selling")) {
-        // Force a genuine full reload so FB renders a clean DOM for the next item
-        chrome.tabs.reload(unlistTabId, {}, () => onTabReady(existingTab));
       } else {
         chrome.tabs.update(unlistTabId, { url: targetUrl, active: true }, onTabReady);
       }
@@ -218,6 +250,7 @@ function startNextJob() {
   if (jobQueue.length === 0) {
     activeJob = null;
     startedJobId = null;
+    clearWatchdog();
     chrome.storage.local.remove("movingon_post_state");
     // Automatically return focus to the MovingOn tab once all listings are published
     returnToMovingOnTab();
@@ -228,8 +261,13 @@ function startNextJob() {
   startedJobId = null;
   lastInjectAt = 0;
   savePostState();
-  const targetUrl =
+  const baseUrl =
     MARKETPLACE_URLS[activeJob.platform] || MARKETPLACE_URLS["Facebook Marketplace"];
+  // Unique query param guarantees Chrome ALWAYS performs a fresh page load for every listing
+  const targetUrl =
+    activeJob.platform === "Facebook Marketplace"
+      ? `${baseUrl}?mo_job=${encodeURIComponent(activeJob.jobId)}`
+      : baseUrl;
 
   const jobIdForTimer = activeJob.jobId;
   const onTabReady = (tab) => {
@@ -239,6 +277,7 @@ function startNextJob() {
     }
     activeTabId = tab.id;
     savePostState();
+    scheduleWatchdog("post");
     // Generous 90s watchdog so slow FB uploads never get cut off mid-publish
     jobWatchdog = setTimeout(() => {
       startNextJob();
@@ -664,6 +703,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           unlistQueue = [];
           activeUnlistTitle = null;
           startedUnlistKey = null;
+          clearWatchdog();
           chrome.storage.local.remove("movingon_unlist_state");
           returnToMovingOnTab();
         } else {
