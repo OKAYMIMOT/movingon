@@ -5,7 +5,7 @@
   <title>MovingOn</title>
   <style>
     body {
-      width: 270px;
+      width: 280px;
       margin: 0;
       padding: 16px;
       font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
@@ -24,13 +24,28 @@
       color: #52525b;
       line-height: 1.45;
     }
-    .status {
+    .card {
       background: #ffffff;
       border: 1px solid #e4e4e2;
       border-radius: 12px;
       padding: 10px 12px;
       font-size: 12px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .label {
+      font-weight: 600;
+      font-size: 12px;
+    }
+    .sub {
+      font-size: 11px;
+      color: #71717a;
+      margin-top: 4px;
     }
     button {
       width: 100%;
@@ -42,14 +57,29 @@
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      margin-bottom: 8px;
+    }
+    button.secondary {
+      background: #ffffff;
+      color: #111111;
+      border: 1px solid #d4d4d8;
+      margin-bottom: 0;
     }
   </style>
 </head>
 <body>
   <div class="brand">MOVINGON</div>
-  <p>Automatically uploads studio photos, verified prices, and estate-sale descriptions to your connected marketplaces.</p>
-  <div class="status" id="status">Ready · Connected to MovingOn</div>
-  <button id="openApp">Open MovingOn</button>
+  <p>Auto-posts your listings and replies to Facebook Marketplace buyers live.</p>
+  <div class="card" id="status">Ready · Connected to MovingOn</div>
+  <div class="card">
+    <div class="row">
+      <span class="label">AI Seller Auto-Reply</span>
+      <input type="checkbox" id="aiSellerToggle" checked />
+    </div>
+    <div class="sub" id="aiSellerStats">Watching Marketplace Inbox · 0 replies sent</div>
+  </div>
+  <button id="openInbox">Open Marketplace Inbox</button>
+  <button id="openApp" class="secondary">Open MovingOn</button>
   <script src="popup.js"></script>
 </body>
 </html>

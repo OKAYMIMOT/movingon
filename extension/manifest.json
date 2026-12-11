@@ -48,8 +48,7 @@
     },
     {
       "matches": [
-        "https://www.facebook.com/messages/*",
-        "https://www.facebook.com/marketplace/inbox*",
+        "https://www.facebook.com/*",
         "https://www.messenger.com/*"
       ],
       "js": ["messenger_responder.js"],

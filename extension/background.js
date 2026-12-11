@@ -86,7 +86,34 @@ function clearWatchdog() {
   chrome.storage.local.remove("movingon_watchdog_kind");
 }
 
+// Keep a periodic 1-minute alarm to ping open Facebook Messages / Marketplace Inbox tabs
+chrome.alarms.create("movingon_inbox_poll", { periodInMinutes: 1 });
+
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm?.name === "movingon_inbox_poll") {
+    chrome.storage.local.get("movingon_ai_seller_enabled", (res) => {
+      if (res?.movingon_ai_seller_enabled === false) return;
+      chrome.tabs.query(
+        {
+          url: [
+            "https://www.facebook.com/messages/*",
+            "https://www.facebook.com/marketplace/inbox*",
+            "https://www.messenger.com/*",
+          ],
+        },
+        (tabs) => {
+          for (const tab of tabs || []) {
+            if (tab.id) {
+              chrome.tabs
+                .sendMessage(tab.id, { type: "PING_AI_SELLER_CHECK" })
+                .catch(() => {});
+            }
+          }
+        }
+      );
+    });
+    return;
+  }
   if (alarm?.name !== "movingon_watchdog") return;
   chrome.storage.local.get("movingon_watchdog_kind", (res) => {
     const kind = res?.movingon_watchdog_kind;
@@ -559,8 +586,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     })
-      .then((res) => res.json())
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data?.error || `HTTP ${res.status}`);
+        }
+        return data;
+      })
       .then((data) => {
+        chrome.storage.local.get("movingon_ai_seller_stats", (s) => {
+          const prev = s?.movingon_ai_seller_stats || {};
+          chrome.storage.local.set({
+            movingon_ai_seller_stats: {
+              repliesSent: (prev.repliesSent || 0) + (data?.reply ? 1 : 0),
+              lastReplyAt: Date.now(),
+              lastError: null,
+            },
+          });
+        });
         if (data?.pickupConfirmed && movingOnTabId !== null) {
           chrome.tabs
             .sendMessage(movingOnTabId, {
@@ -574,6 +617,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true, data });
       })
       .catch((err) => {
+        chrome.storage.local.get("movingon_ai_seller_stats", (s) => {
+          const prev = s?.movingon_ai_seller_stats || {};
+          chrome.storage.local.set({
+            movingon_ai_seller_stats: {
+              repliesSent: prev.repliesSent || 0,
+              lastReplyAt: prev.lastReplyAt || null,
+              lastError: String(err),
+            },
+          });
+        });
         sendResponse({ ok: false, error: String(err) });
       });
     return true;
