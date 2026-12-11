@@ -139,52 +139,52 @@
 
     moreBtn.click();
     if (await waitAndClickMenuOrButton(["delete listing", "delete"], 3500)) {
-      // Wait for the visible "Are you sure you want to delete" confirmation dialog to appear
-      let confirmDialog = null;
-      const dlgStart = Date.now();
-      while (Date.now() - dlgStart < 3500 && !confirmDialog) {
-        await sleep(150);
-        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(isVisible);
-        confirmDialog =
-          dialogs.find((d) => {
-            const t = (d.textContent || "").toLowerCase();
-            return t.includes("are you sure") || (t.includes("cancel") && t.includes("delete"));
-          }) ||
-          null;
-      }
-
-      // Click the blue "Delete" confirmation button in MAIN world (bypasses FB React isolated-world block)
-      let dialogClosed = false;
-      for (let retry = 0; retry < 3 && !dialogClosed; retry++) {
-        await new Promise((resolve) => {
-          chrome.runtime.sendMessage({ type: "CLICK_FB_DELETE_CONFIRM" }, resolve);
+      const clickInMain = (targets) =>
+        new Promise((resolve) => {
+          chrome.runtime.sendMessage({ type: "CLICK_FB_DELETE_CONFIRM", targets }, resolve);
         });
-        await sleep(300);
-        if (confirmDialog) {
-          clickMenuOrButton(["delete", "confirm", "yes"], confirmDialog);
-        }
 
-        // Wait up to 2.5s for the confirmation dialog to actually close
-        const closeStart = Date.now();
-        while (Date.now() - closeStart < 2500) {
-          const stillOpen = Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => {
-            if (!isVisible(d)) return false;
-            const t = (d.textContent || "").toLowerCase();
-            return t.includes("are you sure") || (t.includes("cancel") && t.includes("delete"));
-          });
-          if (!stillOpen) {
-            dialogClosed = true;
-            break;
-          }
-          await sleep(200);
-        }
+      const hasActiveDeleteModal = () =>
+        Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => {
+          if (!isVisible(d)) return false;
+          const t = (d.textContent || "").toLowerCase();
+          return (
+            t.includes("are you sure") ||
+            t.includes("prefer not to answer") ||
+            t.includes("rather not answer") ||
+            t.includes("why are you") ||
+            t.includes("did you sell") ||
+            (t.includes("cancel") && t.includes("delete"))
+          );
+        });
+
+      // Wait briefly for the first confirmation dialog to appear
+      const waitStart = Date.now();
+      while (Date.now() - waitStart < 3000 && !hasActiveDeleteModal()) {
+        await sleep(150);
       }
 
-      if (dialogClosed) {
-        removedCount += 1;
-        showPill(`MovingOn: Deleted ${removedCount}/${titles.length}...`);
-        await sleep(900);
+      // Drive through ALL deletion popups (Confirm Delete -> Reason "Prefer not to answer" -> Confirm/Next/Delete)
+      const flowStart = Date.now();
+      while (Date.now() - flowStart < 12000) {
+        if (!hasActiveDeleteModal()) {
+          // Double-check after 500ms in case step 2 modal is transitioning in
+          await sleep(500);
+          if (!hasActiveDeleteModal()) break;
+        }
+
+        // If FB asks for a reason ("Why are you deleting..." / "Did you sell..."), click "Prefer not to answer" first
+        await clickInMain(["prefer not to answer", "i'd rather not answer", "rather not answer"]);
+        await sleep(250);
+
+        // Click the primary confirmation button ("Delete", "Confirm", "Next", "Submit", "Done")
+        await clickInMain(["delete", "confirm", "next", "submit", "done"]);
+        await sleep(600);
       }
+
+      removedCount += 1;
+      showPill(`MovingOn: Deleted ${removedCount}/${titles.length}...`);
+      await sleep(900);
     }
   }
 

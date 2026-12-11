@@ -404,6 +404,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg?.type === "CLICK_FB_DELETE_CONFIRM") {
     const tabId = sender?.tab?.id;
+    const targets = Array.isArray(msg.targets) && msg.targets.length > 0 ? msg.targets : ["delete"];
     if (!tabId) {
       sendResponse({ ok: false });
       return true;
@@ -412,37 +413,57 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .executeScript({
         target: { tabId },
         world: "MAIN",
-        func: () => {
+        args: [targets],
+        func: (keywords) => {
+          const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
           const isVis = (el) => {
             if (!el) return false;
             const r = el.getBoundingClientRect();
             return r.width > 0 && r.height > 0;
           };
+          const normKeys = keywords.map(norm).filter(Boolean);
+
           const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(isVis);
           const dlg =
             dialogs.find((d) => {
-              const t = (d.textContent || "").toLowerCase();
-              return t.includes("are you sure") || (t.includes("cancel") && t.includes("delete"));
+              const t = norm(d.textContent);
+              return (
+                t.includes("are you sure") ||
+                t.includes("prefer not to answer") ||
+                t.includes("rather not answer") ||
+                t.includes("why are you") ||
+                t.includes("did you sell") ||
+                (t.includes("cancel") && t.includes("delete"))
+              );
             }) || dialogs[dialogs.length - 1];
 
           const searchRoot = dlg || document;
-          let btns = Array.from(searchRoot.querySelectorAll('div[role="button"], button')).filter(isVis);
-          let delBtn = btns.find((b) => {
-            const txt = (b.textContent || "").trim().toLowerCase();
-            const aria = (b.getAttribute("aria-label") || "").trim().toLowerCase();
-            return txt === "delete" || aria === "delete";
-          });
-          // Fallback: scan entire document for the topmost visible exact "Delete" button
-          if (!delBtn) {
-            const allBtns = Array.from(document.querySelectorAll('div[role="button"], button')).filter(isVis);
-            const matches = allBtns.filter((b) => {
-              const txt = (b.textContent || "").trim().toLowerCase();
-              const aria = (b.getAttribute("aria-label") || "").trim().toLowerCase();
-              return txt === "delete" || aria === "delete";
+          const candidates = Array.from(
+            searchRoot.querySelectorAll(
+              'div[role="button"], button, div[role="radio"], label, div[role="menuitem"], span'
+            )
+          ).filter(isVis);
+
+          let matchBtn = null;
+          for (const kw of normKeys) {
+            // Pass 1: exact match
+            matchBtn = candidates.find((el) => {
+              const txt = norm(el.textContent);
+              const aria = norm(el.getAttribute("aria-label"));
+              return txt === kw || aria === kw;
             });
-            delBtn = matches[matches.length - 1] || null;
+            if (matchBtn) break;
+            // Pass 2: contains match for longer phrases like "prefer not to answer"
+            if (kw.length > 8) {
+              matchBtn = candidates.find((el) => norm(el.textContent).includes(kw));
+              if (matchBtn) break;
+            }
           }
-          if (!delBtn) return { ok: false, reason: "no_delete_btn" };
+
+          if (!matchBtn) return { ok: false, reason: "no_match" };
+
+          const delBtn =
+            matchBtn.closest('div[role="button"], button, div[role="radio"], label') || matchBtn;
 
           const makeEv = (node, type) => ({
             type,
@@ -460,7 +481,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // 1. Direct React props / Fiber invocation
           let invoked = false;
           let cur = delBtn;
-          for (let d = 0; d < 6 && cur && cur !== dlg; d++) {
+          for (let d = 0; d < 6 && cur && cur !== document.body; d++) {
             const propsKey = Object.keys(cur).find((k) => k.startsWith("__reactProps$"));
             if (propsKey && cur[propsKey]) {
               const p = cur[propsKey];
@@ -499,7 +520,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           delBtn.dispatchEvent(new MouseEvent("mouseup", { ...mOpts, buttons: 0 }));
           delBtn.click();
 
-          return { ok: true, invoked };
+          return { ok: true, invoked, matched: norm(delBtn.textContent) };
         },
       })
       .then((res) => sendResponse(res?.[0]?.result || { ok: false }))
