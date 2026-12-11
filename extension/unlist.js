@@ -5,7 +5,6 @@
     chrome.runtime.sendMessage({ type: "GET_UNLIST_JOB" }, resolve);
   });
   const targetTitle = response?.title;
-  const unlistAll = Boolean(response?.unlistAll);
   const index = response?.index || 1;
   const total = response?.total || 1;
   const jobKey = response?.key || targetTitle;
@@ -127,51 +126,30 @@
     return null;
   }
 
-  function findFirstActiveListingMoreBtn() {
-    const mainRoot = document.querySelector('div[role="main"]') || document;
-    const moreBtns = Array.from(
-      mainRoot.querySelectorAll(
-        'div[aria-label*="More" i], button[aria-label*="More" i], div[aria-label*="actions" i]'
-      )
-    ).filter((el) => {
-      if (!isVisible(el)) return false;
-      const rect = el.getBoundingClientRect();
-      // Only target listing cards in the main column (exclude left sidebar & right ad preview)
-      if (rect.left < window.innerWidth * 0.18 || rect.left > window.innerWidth * 0.72) return false;
-      return true;
-    });
-    return moreBtns[0] || null;
-  }
+  showPill(`[${index}/${total}] Unlisting "${targetTitle}"...`);
 
-  showPill(
-    unlistAll
-      ? `Unlisting item #${index}...`
-      : `[${index}/${total}] Unlisting "${targetTitle}"...`
-  );
-
-  // Wait up to 8s for Facebook's Selling page listings to finish rendering
+  // Wait up to 10s for Facebook's Selling page listings to finish rendering (scrolling down if needed)
   let titleEl = null;
-  let fallbackMoreBtn = null;
   const loadStart = Date.now();
-  while (Date.now() - loadStart < 8000) {
-    if (targetTitle !== "__ANY_ACTIVE_LISTING__") {
-      titleEl = findListingTitleEl(targetTitle);
-      if (titleEl) break;
-    }
-    if (unlistAll) {
-      fallbackMoreBtn = findFirstActiveListingMoreBtn();
-      if (fallbackMoreBtn && (targetTitle === "__ANY_ACTIVE_LISTING__" || Date.now() - loadStart > 2200)) {
-        break;
+  let scrollAttempt = 0;
+  while (Date.now() - loadStart < 10000 && !titleEl) {
+    titleEl = findListingTitleEl(targetTitle);
+    if (!titleEl) {
+      if (scrollAttempt >= 3) {
+        window.scrollBy(0, 500);
       }
+      scrollAttempt += 1;
+      await sleep(450);
     }
-    await sleep(400);
   }
 
-  let moreBtn = null;
   if (titleEl) {
     titleEl.scrollIntoView({ block: "center" });
     await sleep(300);
+
+    // Walk up to the listing card and click its "..." more options button
     let container = titleEl.parentElement;
+    let moreBtn = null;
     for (let depth = 0; depth < 10 && container; depth++) {
       moreBtn = container.querySelector(
         'div[aria-label*="More" i], button[aria-label*="More" i], div[aria-label*="actions" i]'
@@ -180,71 +158,62 @@
       moreBtn = null;
       container = container.parentElement;
     }
-  }
-  if (!moreBtn && unlistAll) {
-    moreBtn = fallbackMoreBtn || findFirstActiveListingMoreBtn();
-  }
 
-  if (!moreBtn) {
-    showPill("✓ All listings unlisted!", true);
-    chrome.runtime.sendMessage({ type: "UNLIST_ITEM_DONE", noneLeft: unlistAll });
-    return;
-  }
-
-  moreBtn.scrollIntoView({ block: "center" });
-  await sleep(250);
-  fullClick(moreBtn);
-  let clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
-  if (!clickedDeleteMenu) {
-    fullClick(moreBtn);
-    clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
-  }
-  if (clickedDeleteMenu) {
-    const clickInMain = (targets) =>
-      new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type: "CLICK_FB_DELETE_CONFIRM", targets }, resolve);
-      });
-
-    const hasActiveDeleteModal = () =>
-      Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => {
-        if (!isVisible(d)) return false;
-        const t = (d.textContent || "").toLowerCase();
-        return (
-          t.includes("are you sure") ||
-          t.includes("prefer not to answer") ||
-          t.includes("rather not answer") ||
-          t.includes("why are you") ||
-          t.includes("did you sell") ||
-          (t.includes("cancel") && t.includes("delete"))
-        );
-      });
-
-    const waitStart = Date.now();
-    while (Date.now() - waitStart < 3000 && !hasActiveDeleteModal()) {
-      await sleep(150);
-    }
-
-    // Drive through ALL deletion popups (Delete -> Prefer not to answer -> Confirm/Next/Delete)
-    const flowStart = Date.now();
-    while (Date.now() - flowStart < 12000) {
-      if (!hasActiveDeleteModal()) {
-        await sleep(500);
-        if (!hasActiveDeleteModal()) break;
-      }
-      await clickInMain(["prefer not to answer", "i'd rather not answer", "rather not answer"]);
+    if (moreBtn) {
+      moreBtn.scrollIntoView({ block: "center" });
       await sleep(250);
-      await clickInMain(["delete", "confirm", "next", "submit", "done"]);
-      await sleep(600);
+      fullClick(moreBtn);
+      let clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
+      if (!clickedDeleteMenu) {
+        fullClick(moreBtn);
+        clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
+      }
+      if (clickedDeleteMenu) {
+        const clickInMain = (targets) =>
+          new Promise((resolve) => {
+            chrome.runtime.sendMessage({ type: "CLICK_FB_DELETE_CONFIRM", targets }, resolve);
+          });
+
+        const hasActiveDeleteModal = () =>
+          Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => {
+            if (!isVisible(d)) return false;
+            const t = (d.textContent || "").toLowerCase();
+            return (
+              t.includes("are you sure") ||
+              t.includes("prefer not to answer") ||
+              t.includes("rather not answer") ||
+              t.includes("why are you") ||
+              t.includes("did you sell") ||
+              (t.includes("cancel") && t.includes("delete"))
+            );
+          });
+
+        const waitStart = Date.now();
+        while (Date.now() - waitStart < 3000 && !hasActiveDeleteModal()) {
+          await sleep(150);
+        }
+
+        // Drive through ALL deletion popups (Delete -> Prefer not to answer -> Confirm/Next/Delete)
+        const flowStart = Date.now();
+        while (Date.now() - flowStart < 12000) {
+          if (!hasActiveDeleteModal()) {
+            await sleep(500);
+            if (!hasActiveDeleteModal()) break;
+          }
+          await clickInMain(["prefer not to answer", "i'd rather not answer", "rather not answer"]);
+          await sleep(250);
+          await clickInMain(["delete", "confirm", "next", "submit", "done"]);
+          await sleep(600);
+        }
+      }
     }
   }
 
   showPill(
-    unlistAll
-      ? `✓ Unlisted #${index}! Checking next...`
-      : index < total
-        ? `[${index}/${total}] ✓ Unlisted! Next...`
-        : `[${index}/${total}] ✓ All ${total} unlisted!`,
+    index < total
+      ? `[${index}/${total}] ✓ Unlisted! Next...`
+      : `[${index}/${total}] ✓ All ${total} unlisted!`,
     true
   );
-  chrome.runtime.sendMessage({ type: "UNLIST_ITEM_DONE", noneLeft: false });
+  chrome.runtime.sendMessage({ type: "UNLIST_ITEM_DONE" });
 })();

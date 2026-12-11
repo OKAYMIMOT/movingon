@@ -16,7 +16,6 @@ let movingOnTabId = null;
 let unlistTabId = null;
 let unlistQueue = [];
 let activeUnlistTitle = null;
-let unlistAllMode = false;
 let unlistTotal = 0;
 let unlistIndex = 0;
 let unlistWatchdog = null;
@@ -24,33 +23,49 @@ let startedUnlistKey = null;
 let startedJobId = null;
 let lastInjectAt = 0;
 
+function saveUnlistState() {
+  chrome.storage.local.set({
+    movingon_unlist_state: {
+      unlistTabId,
+      unlistQueue,
+      activeUnlistTitle,
+      unlistTotal,
+      unlistIndex,
+      movingOnTabId,
+    },
+  });
+}
+
+async function restoreUnlistStateIfNeeded() {
+  if (activeUnlistTitle || unlistQueue.length > 0) return;
+  const data = await chrome.storage.local.get("movingon_unlist_state");
+  const st = data?.movingon_unlist_state;
+  if (!st) return;
+  if (st.unlistTabId != null) unlistTabId = st.unlistTabId;
+  if (Array.isArray(st.unlistQueue)) unlistQueue = st.unlistQueue;
+  if (st.activeUnlistTitle) activeUnlistTitle = st.activeUnlistTitle;
+  if (typeof st.unlistTotal === "number") unlistTotal = st.unlistTotal;
+  if (typeof st.unlistIndex === "number") unlistIndex = st.unlistIndex;
+  if (st.movingOnTabId != null && movingOnTabId === null) movingOnTabId = st.movingOnTabId;
+}
+
 function startNextUnlistJob() {
   if (unlistWatchdog) {
     clearTimeout(unlistWatchdog);
     unlistWatchdog = null;
   }
-  if (!unlistAllMode && unlistQueue.length === 0) {
+  if (unlistQueue.length === 0) {
     activeUnlistTitle = null;
     startedUnlistKey = null;
-    returnToMovingOnTab();
-    return;
-  }
-  if (unlistAllMode && unlistIndex >= 50) {
-    unlistAllMode = false;
-    activeUnlistTitle = null;
-    startedUnlistKey = null;
+    chrome.storage.local.remove("movingon_unlist_state");
     returnToMovingOnTab();
     return;
   }
 
-  activeUnlistTitle = unlistQueue.shift() || (unlistAllMode ? "__ANY_ACTIVE_LISTING__" : null);
-  if (!activeUnlistTitle) {
-    startedUnlistKey = null;
-    returnToMovingOnTab();
-    return;
-  }
+  activeUnlistTitle = unlistQueue.shift();
   unlistIndex += 1;
   startedUnlistKey = null;
+  saveUnlistState();
   const targetUrl = "https://www.facebook.com/marketplace/you/selling";
 
   const onTabReady = (tab) => {
@@ -59,9 +74,10 @@ function startNextUnlistJob() {
       return;
     }
     unlistTabId = tab.id;
+    saveUnlistState();
     unlistWatchdog = setTimeout(() => {
       startNextUnlistJob();
-    }, 35_000);
+    }, 45_000);
   };
 
   if (unlistTabId !== null) {
@@ -268,7 +284,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       movingOnTabId = sender.tab.id;
     }
     unlistQueue = msg.titles.filter(Boolean);
-    unlistAllMode = Boolean(msg.unlistAll);
     unlistTotal = unlistQueue.length;
     unlistIndex = 0;
     activeUnlistTitle = null;
@@ -280,13 +295,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg?.type === "GET_UNLIST_JOB") {
     const tabId = sender?.tab?.id;
-    const title = tabId && tabId === unlistTabId ? activeUnlistTitle : null;
-    sendResponse({
-      title,
-      unlistAll: unlistAllMode,
-      index: unlistIndex,
-      total: unlistTotal,
-      key: `${unlistIndex}:${title || ""}`,
+    restoreUnlistStateIfNeeded().then(() => {
+      const title = tabId && tabId === unlistTabId ? activeUnlistTitle : null;
+      sendResponse({
+        title,
+        index: unlistIndex,
+        total: unlistTotal,
+        key: `${unlistIndex}:${title || ""}`,
+      });
     });
     return true;
   }
@@ -602,18 +618,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg?.type === "UNLIST_ITEM_DONE") {
     const tabId = sender?.tab?.id;
-    if (tabId && tabId === unlistTabId) {
-      if (msg.noneLeft) {
-        unlistQueue = [];
-        unlistAllMode = false;
-        activeUnlistTitle = null;
-        startedUnlistKey = null;
-        returnToMovingOnTab();
-      } else {
+    restoreUnlistStateIfNeeded().then(() => {
+      if (tabId && tabId === unlistTabId) {
         setTimeout(() => startNextUnlistJob(), 500);
       }
-    }
-    sendResponse({ ok: true });
+      sendResponse({ ok: true });
+    });
     return true;
   }
 
@@ -644,14 +654,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (tabId === unlistTabId && activeUnlistTitle && changeInfo.status === "complete") {
-    const key = `${unlistIndex}:${activeUnlistTitle}`;
-    if (startedUnlistKey === key) return;
-    startedUnlistKey = key;
-    chrome.scripting
-      .executeScript({ target: { tabId }, files: ["unlist.js"] })
-      .catch((err) => console.warn("MovingOn Unlist inject error:", err));
-    return;
+  if (changeInfo.status === "complete") {
+    restoreUnlistStateIfNeeded().then(() => {
+      if (tabId === unlistTabId && activeUnlistTitle) {
+        const key = `${unlistIndex}:${activeUnlistTitle}`;
+        if (startedUnlistKey === key) return;
+        startedUnlistKey = key;
+        chrome.scripting
+          .executeScript({ target: { tabId }, files: ["unlist.js"] })
+          .catch((err) => console.warn("MovingOn Unlist inject error:", err));
+      }
+    });
   }
   if (tabId !== activeTabId || !activeJob) return;
 
