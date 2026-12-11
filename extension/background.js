@@ -16,6 +16,7 @@ let movingOnTabId = null;
 let unlistTabId = null;
 let unlistQueue = [];
 let activeUnlistTitle = null;
+let unlistAllMode = false;
 let unlistTotal = 0;
 let unlistIndex = 0;
 let unlistWatchdog = null;
@@ -29,6 +30,7 @@ function saveUnlistState() {
       unlistTabId,
       unlistQueue,
       activeUnlistTitle,
+      unlistAllMode,
       unlistTotal,
       unlistIndex,
       movingOnTabId,
@@ -37,13 +39,14 @@ function saveUnlistState() {
 }
 
 async function restoreUnlistStateIfNeeded() {
-  if (activeUnlistTitle || unlistQueue.length > 0) return;
+  if (activeUnlistTitle || unlistQueue.length > 0 || unlistAllMode) return;
   const data = await chrome.storage.local.get("movingon_unlist_state");
   const st = data?.movingon_unlist_state;
   if (!st) return;
   if (st.unlistTabId != null) unlistTabId = st.unlistTabId;
   if (Array.isArray(st.unlistQueue)) unlistQueue = st.unlistQueue;
   if (st.activeUnlistTitle) activeUnlistTitle = st.activeUnlistTitle;
+  if (typeof st.unlistAllMode === "boolean") unlistAllMode = st.unlistAllMode;
   if (typeof st.unlistTotal === "number") unlistTotal = st.unlistTotal;
   if (typeof st.unlistIndex === "number") unlistIndex = st.unlistIndex;
   if (st.movingOnTabId != null && movingOnTabId === null) movingOnTabId = st.movingOnTabId;
@@ -54,18 +57,24 @@ function startNextUnlistJob() {
     clearTimeout(unlistWatchdog);
     unlistWatchdog = null;
   }
-  if (unlistQueue.length === 0) {
-    activeUnlistTitle = null;
+  if (unlistAllMode) {
+    activeUnlistTitle = "__UNLIST_ANY__";
+    unlistIndex += 1;
     startedUnlistKey = null;
-    chrome.storage.local.remove("movingon_unlist_state");
-    returnToMovingOnTab();
-    return;
+    saveUnlistState();
+  } else {
+    if (unlistQueue.length === 0) {
+      activeUnlistTitle = null;
+      startedUnlistKey = null;
+      chrome.storage.local.remove("movingon_unlist_state");
+      returnToMovingOnTab();
+      return;
+    }
+    activeUnlistTitle = unlistQueue.shift();
+    unlistIndex += 1;
+    startedUnlistKey = null;
+    saveUnlistState();
   }
-
-  activeUnlistTitle = unlistQueue.shift();
-  unlistIndex += 1;
-  startedUnlistKey = null;
-  saveUnlistState();
   const targetUrl = "https://www.facebook.com/marketplace/you/selling";
 
   const onTabReady = (tab) => {
@@ -283,6 +292,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender?.tab?.id) {
       movingOnTabId = sender.tab.id;
     }
+    unlistAllMode = Boolean(msg.unlistAll);
     unlistQueue = msg.titles.filter(Boolean);
     unlistTotal = unlistQueue.length;
     unlistIndex = 0;
@@ -299,6 +309,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const title = tabId && tabId === unlistTabId ? activeUnlistTitle : null;
       sendResponse({
         title,
+        unlistAll: unlistAllMode,
         index: unlistIndex,
         total: unlistTotal,
         key: `${unlistIndex}:${title || ""}`,
@@ -620,7 +631,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const tabId = sender?.tab?.id;
     restoreUnlistStateIfNeeded().then(() => {
       if (tabId && tabId === unlistTabId) {
-        setTimeout(() => startNextUnlistJob(), 500);
+        if (unlistAllMode && msg.deleted === false) {
+          // No more listings left on the account -> stop and return to MovingOn!
+          unlistAllMode = false;
+          unlistQueue = [];
+          activeUnlistTitle = null;
+          startedUnlistKey = null;
+          chrome.storage.local.remove("movingon_unlist_state");
+          returnToMovingOnTab();
+        } else {
+          setTimeout(() => startNextUnlistJob(), 500);
+        }
       }
       sendResponse({ ok: true });
     });
