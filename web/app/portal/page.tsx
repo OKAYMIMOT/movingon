@@ -2473,14 +2473,18 @@ export default function PortalPage() {
 
   async function handlePlaceAllOrders(onlyItemIds?: number[]) {
     if (ordersLoading) return;
-    if (
-      selectedDates.length === 0 ||
-      !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
-    ) {
+    if (selectedDates.length === 0) {
       setError(
-        "Please select at least one available pickup date and time window in Section 2 before posting your listings."
+        "Please select at least one available pickup date in Section 2 before posting your listings."
       );
       return;
+    }
+    // Ensure every selected date has a time window (default 9am-5pm if blank)
+    const effectiveDateTimes: Record<string, string> = { ...dateTimes };
+    for (const d of selectedDates) {
+      if (!(effectiveDateTimes[d] || "").trim()) {
+        effectiveDateTimes[d] = "9am–5pm";
+      }
     }
     const publishedIds = new Set(
       listings.filter((l) => l.status === "published").map((l) => l.item_id)
@@ -2602,7 +2606,7 @@ export default function PortalPage() {
             type: "MOVINGON_POST_LISTINGS",
             autoSubmit: true,
             selectedDates,
-            dateTimes,
+            dateTimes: effectiveDateTimes,
             propertyAddress: property?.address || "",
             listings: uniquePostedListings.map((l) => ({
               platform: l.platform,
@@ -3841,10 +3845,10 @@ export default function PortalPage() {
                       <button
                         className={`mo-btn mo-btn-primary${ordersLoading ? " is-loading" : ""}`}
                         onClick={() => void handlePlaceAllOrders()}
-                        disabled={ordersLoading || !hasUnlisted || !datesValid}
+                        disabled={ordersLoading || !hasUnlisted}
                         title={
                           !datesValid
-                            ? "Select at least one pickup date and time window in Section 2 first"
+                            ? "Select at least one pickup date in Section 2 first"
                             : undefined
                         }
                       >
@@ -4096,11 +4100,7 @@ export default function PortalPage() {
                             type="button"
                             className="mo-btn mo-btn-primary"
                             style={{ padding: "6px 12px", fontSize: 12 }}
-                            disabled={
-                              ordersLoading ||
-                              selectedDates.length === 0 ||
-                              !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
-                            }
+                            disabled={ordersLoading}
                             onClick={() => void handlePlaceAllOrders([item.id])}
                           >
                             {ordersLoading ? "Listing..." : "Post Listing"}
