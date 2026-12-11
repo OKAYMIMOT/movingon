@@ -4,13 +4,19 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const repliedKeys = new Set();
+  const sentReplyTexts = new Set();
   const failedAttempts = new Map();
   const lastReplySentByThread = new Map();
+  let pendingReply = null; // { threadPath, threadKey, buyerText, fireAt, timerId }
   let isReplying = false;
   let lastUnreadClickAt = 0;
 
   function log(...args) {
     console.log("[MovingOn AI Seller]", ...args);
+  }
+
+  function normText(s) {
+    return (s || "").replace(/\s+/g, " ").trim().toLowerCase();
   }
 
   function isInboxPage() {
@@ -81,7 +87,7 @@
   function isNoiseText(txt) {
     if (!txt || txt.length < 2 || txt.length > 600) return true;
     if (
-      /^(sent|delivered|seen|active|today|yesterday|enter|you sent|replied to|reacted|marketplace|aa|message|\d{1,2}:\d{2}\s*(am|pm)?)$/i.test(
+      /^(sent|delivered|seen|active|active now|today|yesterday|enter|you sent|replied to|reacted|marketplace|aa|message|esc|\d{1,2}:\d{2}\s*(am|pm)?)$/i.test(
         txt
       )
     ) {
@@ -100,7 +106,32 @@
     return false;
   }
 
-  function extractConversation(composer) {
+  // Detect if an element sits inside a colored outgoing (seller) bubble (blue/purple/accent)
+  function hasSellerBubbleColor(el) {
+    let cur = el;
+    for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
+      const bg = window.getComputedStyle(cur).backgroundColor || "";
+      const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+      if (m) {
+        const r = parseInt(m[1], 10);
+        const g = parseInt(m[2], 10);
+        const b = parseInt(m[3], 10);
+        const a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+        if (a > 0.2) {
+          // Outgoing Messenger bubbles are saturated blue/purple/colored (not white or neutral gray)
+          const maxC = Math.max(r, g, b);
+          const minC = Math.min(r, g, b);
+          if (maxC - minC > 35) {
+            return true;
+          }
+        }
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function extractConversation(composer, savedSentTexts) {
     const main =
       (composer && composer.closest('div[role="main"]')) ||
       document.querySelector('div[role="main"]') ||
@@ -112,10 +143,8 @@
 
     const mainRect = main.getBoundingClientRect();
     if (mainRect.width < 100) return { messages: [], latestIncoming: null };
-    const midX = mainRect.left + mainRect.width * 0.5;
 
     const rawNodes = Array.from(main.querySelectorAll('div[dir="auto"]'));
-
     const seenTexts = new Set();
     const messages = [];
 
@@ -129,27 +158,35 @@
       if (el.parentElement && el.parentElement.closest('div[dir="auto"]')) continue;
 
       const r = el.getBoundingClientRect();
-      // Must be above the composer and below the top thread header (~90px)
       if (r.bottom > composerTop - 4) continue;
       if (r.top < mainRect.top + 60) continue;
-      // Ignore very wide centered system banners
-      if (r.width > mainRect.width * 0.78) continue;
+      if (r.width > mainRect.width * 0.82) continue;
 
       const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
       if (isNoiseText(txt)) continue;
 
+      const nTxt = normText(txt);
+      const isKnownSellerText =
+        sentReplyTexts.has(nTxt) ||
+        (Array.isArray(savedSentTexts) && savedSentTexts.includes(nTxt));
+
       const distFromLeft = r.left - mainRect.left;
       const distFromRight = mainRect.right - r.right;
-      const centerX = r.left + r.width / 2;
-      // Ignore centered system notices / scam warning cards
-      const isCenteredNotice =
-        Math.abs(centerX - midX) < 40 &&
-        distFromLeft > mainRect.width * 0.16 &&
-        distFromRight > mainRect.width * 0.16;
-      if (isCenteredNotice) continue;
+      const isColoredOutgoing = hasSellerBubbleColor(el);
 
-      // Seller bubbles sit closer to the right edge; buyer bubbles sit closer to the left edge
-      const role = distFromLeft < distFromRight ? "buyer" : "seller";
+      let role;
+      if (isKnownSellerText || isColoredOutgoing) {
+        role = "seller";
+      } else if (distFromRight < distFromLeft) {
+        role = "seller";
+      } else {
+        // Buyer bubbles sit close to the left edge (next to buyer avatar)
+        if (distFromLeft > mainRect.width * 0.25) {
+          // Centered notice/card -> ignore
+          continue;
+        }
+        role = "buyer";
+      }
 
       const sig = `${Math.round(r.top)}::${role}::${txt}`;
       if (seenTexts.has(sig)) continue;
@@ -166,7 +203,7 @@
       return { messages, latestIncoming: null };
     }
 
-    const threadKey = `${window.location.pathname}::${messages.length}::${lastMsg.text}`;
+    const threadKey = `${window.location.pathname}::${lastMsg.text}`;
     return {
       messages,
       latestIncoming: { text: lastMsg.text, threadKey },
@@ -175,7 +212,7 @@
 
   function clickNextUnreadThread() {
     const now = Date.now();
-    if (now - lastUnreadClickAt < 6000) return false;
+    if (now - lastUnreadClickAt < 8000) return false;
 
     const nav =
       document.querySelector('div[role="navigation"]') ||
@@ -251,39 +288,28 @@
     composer.click();
     await sleep(150);
 
-    // Clear any leftover draft text before inserting
+    // Clear any existing draft text cleanly
     if ((composer.textContent || "").trim().length > 0) {
       document.execCommand("selectAll", false, null);
       document.execCommand("delete", false, null);
-      await sleep(100);
+      await sleep(120);
     }
 
-    // Use a single Lexical-native paste event (never double-insert)
-    let inserted = false;
-    try {
-      const dt = new DataTransfer();
-      dt.setData("text/plain", replyText);
-      const pasteEvent = new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: dt,
-      });
-      composer.dispatchEvent(pasteEvent);
-      await sleep(350);
-      inserted = (composer.textContent || "").trim().length > 0;
-    } catch {
-      inserted = false;
-    }
+    // Insert ONCE using execCommand("insertText") — never double-fires like bubbling paste events
+    document.execCommand("insertText", false, replyText);
+    await sleep(300);
 
-    // Only use execCommand fallback if paste left the composer completely empty
-    if (!inserted) {
-      document.execCommand("insertText", false, replyText);
-      await sleep(250);
-    }
-
-    const landedText = (composer.textContent || "").trim();
+    const landedText = (composer.textContent || "").replace(/\s+/g, " ").trim();
     log("Text in composer before send:", landedText);
     if (!landedText) {
+      return false;
+    }
+
+    // Safety guard: never send if text was somehow duplicated
+    if (landedText.length > replyText.length * 1.4) {
+      log("Aborting send — detected duplicated text in composer");
+      document.execCommand("selectAll", false, null);
+      document.execCommand("delete", false, null);
       return false;
     }
 
@@ -316,50 +342,45 @@
         cancelable: true,
       };
       composer.dispatchEvent(new KeyboardEvent("keydown", enterOpts));
-      composer.dispatchEvent(new KeyboardEvent("keypress", enterOpts));
       composer.dispatchEvent(new KeyboardEvent("keyup", enterOpts));
     }
 
-    await sleep(400);
+    await sleep(500);
     return true;
   }
 
-  async function checkAndReply() {
-    if (!isInboxPage()) {
-      removePill();
-      return;
-    }
+  async function executeReplyNow(threadPath) {
     if (isReplying) return;
+    if (window.location.pathname !== threadPath) return;
 
     const storage = await chrome.storage.local.get([
       "movingon_ai_seller_enabled",
       "movingon_ai_seller_context",
       "movingon_replied_keys",
+      "movingon_sent_texts",
     ]);
 
-    const enabled = storage?.movingon_ai_seller_enabled !== false;
-    if (!enabled) {
+    if (storage?.movingon_ai_seller_enabled === false) {
       showPill("MovingOn AI Seller: Paused");
       return;
     }
 
-    const composer = findComposer();
-    const { messages, latestIncoming } = composer
-      ? extractConversation(composer)
-      : { messages: [], latestIncoming: null };
-
     const savedKeys = Array.isArray(storage?.movingon_replied_keys)
       ? storage.movingon_replied_keys
       : [];
+    const savedSentTexts = Array.isArray(storage?.movingon_sent_texts)
+      ? storage.movingon_sent_texts
+      : [];
 
+    const composer = findComposer();
+    if (!composer) return;
+
+    const { messages, latestIncoming } = extractConversation(
+      composer,
+      savedSentTexts
+    );
     if (!latestIncoming) {
-      if (!clickNextUnreadThread()) {
-        const lastRole =
-          messages.length > 0 ? messages[messages.length - 1].role : "none";
-        showPill(
-          `MovingOn AI Seller: Watching (${messages.length} msgs, last: ${lastRole})`
-        );
-      }
+      showPill("MovingOn AI Seller: Watching inbox");
       return;
     }
 
@@ -368,20 +389,8 @@
       savedKeys.includes(latestIncoming.threadKey)
     ) {
       repliedKeys.add(latestIncoming.threadKey);
-      if (!clickNextUnreadThread()) {
-        showPill("MovingOn AI Seller: Watching inbox");
-      }
       return;
     }
-
-    const threadPath = window.location.pathname;
-    const lastSentAt = lastReplySentByThread.get(threadPath) || 0;
-    if (Date.now() - lastSentAt < 15000) {
-      return;
-    }
-
-    const lastFail = failedAttempts.get(latestIncoming.threadKey) || 0;
-    if (Date.now() - lastFail < 15000) return;
 
     const ctx = storage?.movingon_ai_seller_context || {};
     const pageText = (
@@ -425,15 +434,22 @@
         );
       });
 
-      const replyText = resp?.data?.reply;
-      if (resp?.ok && replyText) {
-        log("Got reply from API:", replyText);
-        const sent = await sendReplyInMessenger(replyText);
+      // Clean any stray parentheses and trim whitespace
+      const rawReply = (resp?.data?.reply || "").replace(/[()]/g, "").replace(/\s+/g, " ").trim();
+      if (resp?.ok && rawReply) {
+        log("Got reply from API:", rawReply);
+        const sent = await sendReplyInMessenger(rawReply);
         if (sent) {
           lastReplySentByThread.set(threadPath, Date.now());
           repliedKeys.add(latestIncoming.threadKey);
+          const nReply = normText(rawReply);
+          sentReplyTexts.add(nReply);
           const nextKeys = [...savedKeys.slice(-100), latestIncoming.threadKey];
-          chrome.storage.local.set({ movingon_replied_keys: nextKeys });
+          const nextSent = [...savedSentTexts.slice(-100), nReply];
+          chrome.storage.local.set({
+            movingon_replied_keys: nextKeys,
+            movingon_sent_texts: nextSent,
+          });
           showPill("MovingOn AI Seller: ✓ Replied to buyer", true);
         } else {
           failedAttempts.set(latestIncoming.threadKey, Date.now());
@@ -442,7 +458,7 @@
       } else {
         log("API error:", resp?.error);
         failedAttempts.set(latestIncoming.threadKey, Date.now());
-        showPill(`MovingOn AI Seller: API error`);
+        showPill("MovingOn AI Seller: API error");
       }
     } catch (err) {
       log("Exception:", err);
@@ -451,6 +467,113 @@
     } finally {
       isReplying = false;
     }
+  }
+
+  async function checkAndReply() {
+    if (!isInboxPage()) {
+      removePill();
+      return;
+    }
+    if (isReplying) return;
+
+    const storage = await chrome.storage.local.get([
+      "movingon_ai_seller_enabled",
+      "movingon_replied_keys",
+      "movingon_sent_texts",
+    ]);
+
+    const enabled = storage?.movingon_ai_seller_enabled !== false;
+    if (!enabled) {
+      if (pendingReply) {
+        clearTimeout(pendingReply.timerId);
+        pendingReply = null;
+      }
+      showPill("MovingOn AI Seller: Paused");
+      return;
+    }
+
+    const savedKeys = Array.isArray(storage?.movingon_replied_keys)
+      ? storage.movingon_replied_keys
+      : [];
+    const savedSentTexts = Array.isArray(storage?.movingon_sent_texts)
+      ? storage.movingon_sent_texts
+      : [];
+
+    const composer = findComposer();
+    const { messages, latestIncoming } = composer
+      ? extractConversation(composer, savedSentTexts)
+      : { messages: [], latestIncoming: null };
+
+    if (!latestIncoming) {
+      if (pendingReply && pendingReply.threadPath === window.location.pathname) {
+        clearTimeout(pendingReply.timerId);
+        pendingReply = null;
+      }
+      if (!clickNextUnreadThread()) {
+        const lastRole =
+          messages.length > 0 ? messages[messages.length - 1].role : "none";
+        showPill(
+          `MovingOn AI Seller: Watching (${messages.length} msgs, last: ${lastRole})`
+        );
+      }
+      return;
+    }
+
+    if (
+      repliedKeys.has(latestIncoming.threadKey) ||
+      savedKeys.includes(latestIncoming.threadKey)
+    ) {
+      repliedKeys.add(latestIncoming.threadKey);
+      if (!clickNextUnreadThread()) {
+        showPill("MovingOn AI Seller: Watching inbox");
+      }
+      return;
+    }
+
+    const threadPath = window.location.pathname;
+    const lastSentAt = lastReplySentByThread.get(threadPath) || 0;
+    if (Date.now() - lastSentAt < 20000) {
+      return;
+    }
+
+    const lastFail = failedAttempts.get(latestIncoming.threadKey) || 0;
+    if (Date.now() - lastFail < 20000) return;
+
+    // Schedule ~30-second natural human delay before replying
+    if (
+      pendingReply &&
+      pendingReply.threadKey === latestIncoming.threadKey
+    ) {
+      const secsLeft = Math.max(
+        1,
+        Math.ceil((pendingReply.fireAt - Date.now()) / 1000)
+      );
+      showPill(`MovingOn AI Seller: Replying in ${secsLeft}s...`);
+      return;
+    }
+
+    if (pendingReply) {
+      clearTimeout(pendingReply.timerId);
+      pendingReply = null;
+    }
+
+    const delayMs = 28000 + Math.floor(Math.random() * 5000); // 28–33 seconds
+    const fireAt = Date.now() + delayMs;
+    log(`New buyer message detected. Scheduling reply in ${Math.round(delayMs / 1000)}s:`, latestIncoming.text);
+    showPill(`MovingOn AI Seller: Replying in ${Math.round(delayMs / 1000)}s...`);
+
+    const timerId = setTimeout(() => {
+      pendingReply = null;
+      void executeReplyNow(threadPath);
+    }, delayMs);
+
+    pendingReply = {
+      threadPath,
+      threadKey: latestIncoming.threadKey,
+      buyerText: latestIncoming.text,
+      fireAt,
+      timerId,
+    };
   }
 
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
@@ -465,12 +588,7 @@
     showPill("MovingOn AI Seller: Watching inbox");
   }
 
-  const observer = new MutationObserver(() => {
-    void checkAndReply();
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
-
   setInterval(() => {
     void checkAndReply();
-  }, 4000);
+  }, 2000);
 })();
