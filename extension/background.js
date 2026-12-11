@@ -184,6 +184,15 @@ function tryInjectAutofill(tabId, url) {
     safeUrl.includes("facebook.com") &&
     !safeUrl.includes("/marketplace/create")
   ) {
+    // If autofill already ran on this job and FB navigated away (e.g. to /marketplace/you/selling),
+    // the listing just finished publishing -> advance to next job (or return to MovingOn)!
+    if (
+      startedJobId === activeJob.jobId &&
+      (safeUrl.includes("/marketplace/you/selling") || safeUrl.includes("/marketplace/item/"))
+    ) {
+      startNextJob();
+      return;
+    }
     chrome.tabs.update(tabId, { url: targetUrl }).catch(() => {});
     return;
   }
@@ -219,26 +228,29 @@ function returnToMovingOnTab() {
     }
   };
 
+  const findAndFocusByQuery = () => {
+    chrome.tabs.query({}, (tabs) => {
+      const match = (tabs || []).find(
+        (t) =>
+          t.url &&
+          (t.url.includes("movingon-nine.vercel.app") ||
+            t.url.includes("localhost:3000") ||
+            t.url.includes("localhost:3001"))
+      );
+      if (match) focusTab(match);
+    });
+  };
+
   if (movingOnTabId !== null) {
     chrome.tabs.get(movingOnTabId, (tab) => {
       if (!chrome.runtime.lastError && tab) {
         focusTab(tab);
       } else {
-        chrome.tabs.query(
-          { url: ["https://movingon-nine.vercel.app/*", "https://*.vercel.app/*", "http://localhost:3000/*"] },
-          (tabs) => {
-            if (tabs?.[0]) focusTab(tabs[0]);
-          }
-        );
+        findAndFocusByQuery();
       }
     });
   } else {
-    chrome.tabs.query(
-      { url: ["https://movingon-nine.vercel.app/*", "https://*.vercel.app/*", "http://localhost:3000/*"] },
-      (tabs) => {
-        if (tabs?.[0]) focusTab(tabs[0]);
-      }
-    );
+    findAndFocusByQuery();
   }
 }
 
