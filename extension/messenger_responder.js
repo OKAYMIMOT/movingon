@@ -8,6 +8,10 @@
   let isReplying = false;
   let lastUnreadClickAt = 0;
 
+  function log(...args) {
+    console.log("[MovingOn AI Seller]", ...args);
+  }
+
   function isInboxPage() {
     const host = window.location.hostname;
     const path = window.location.pathname;
@@ -61,11 +65,12 @@
 
   function findComposer() {
     const boxes = Array.from(
-      document.querySelectorAll('div[role="textbox"][contenteditable="true"]')
+      document.querySelectorAll(
+        'div[role="textbox"][contenteditable="true"], div[data-lexical-editor="true"][contenteditable="true"]'
+      )
     ).filter((el) => {
       if (!isVisible(el)) return false;
       const aria = (el.getAttribute("aria-label") || "").toLowerCase();
-      // Exclude search boxes in the sidebar
       if (aria.includes("search")) return false;
       return true;
     });
@@ -74,33 +79,41 @@
 
   function isNoiseText(txt) {
     if (!txt || txt.length < 2 || txt.length > 600) return true;
-    if (/^(sent|delivered|seen|active|today|yesterday|enter|you sent|replied to|reacted|marketplace|\d{1,2}:\d{2}\s*(am|pm)?)$/i.test(txt)) {
+    if (
+      /^(sent|delivered|seen|active|today|yesterday|enter|you sent|replied to|reacted|marketplace|aa|message|\d{1,2}:\d{2}\s*(am|pm)?)$/i.test(
+        txt
+      )
+    ) {
       return true;
     }
     if (/^(mon|tue|wed|thu|fri|sat|sun)\s+\d{1,2}:\d{2}/i.test(txt)) {
       return true;
     }
-    if (/^(view listing|mark as sold|rate buyer|more options|buyer is asking about|you listed this)/i.test(txt)) {
+    if (
+      /^(view listing|mark as sold|mark as pending|rate buyer|more options|buyer is asking about|you listed this|end-to-end encrypted|messages and calls are secured|create a plan|suggested replies)/i.test(
+        txt
+      )
+    ) {
       return true;
     }
     return false;
   }
 
-  function extractConversation() {
-    const main = document.querySelector('div[role="main"]') || document.body;
-    const messageContainer =
-      main.querySelector('div[role="grid"]') ||
-      main.querySelector('div[data-scope="messages_table"]') ||
-      main;
-    const containerRect = messageContainer.getBoundingClientRect();
-    if (containerRect.width < 100) return { messages: [], latestIncoming: null };
-    const midX = containerRect.left + containerRect.width * 0.5;
+  function extractConversation(composer) {
+    const main =
+      (composer && composer.closest('div[role="main"]')) ||
+      document.querySelector('div[role="main"]') ||
+      document.body;
 
-    const rawNodes = Array.from(
-      messageContainer.querySelectorAll(
-        'div[role="row"] div[dir="auto"], div[data-scope="messages_table"] div[dir="auto"], div[role="presentation"] div[dir="auto"]'
-      )
-    );
+    const composerTop = composer
+      ? composer.getBoundingClientRect().top
+      : window.innerHeight;
+
+    const mainRect = main.getBoundingClientRect();
+    if (mainRect.width < 100) return { messages: [], latestIncoming: null };
+    const midX = mainRect.left + mainRect.width * 0.5;
+
+    const rawNodes = Array.from(main.querySelectorAll('div[dir="auto"]'));
 
     const seenTexts = new Set();
     const messages = [];
@@ -108,21 +121,32 @@
     for (const el of rawNodes) {
       if (!isVisible(el)) continue;
       if (el.closest('[role="textbox"]')) continue;
+      if (el.closest('[role="button"]')) continue;
+      if (el.closest('[role="navigation"]')) continue;
+      if (el.closest('[role="complementary"]')) continue;
       if (el.closest('a[role="link"]')) continue;
-      // Skip nested dir="auto" inside another dir="auto"
       if (el.parentElement && el.parentElement.closest('div[dir="auto"]')) continue;
+
+      const r = el.getBoundingClientRect();
+      // Must be above the composer and below the top thread header (~90px)
+      if (r.bottom > composerTop - 4) continue;
+      if (r.top < mainRect.top + 60) continue;
+      // Ignore very wide centered system banners
+      if (r.width > mainRect.width * 0.78) continue;
 
       const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
       if (isNoiseText(txt)) continue;
 
-      const r = el.getBoundingClientRect();
-      // Ignore very wide centered system banners
-      if (r.width > containerRect.width * 0.8) continue;
-
       const centerX = r.left + r.width / 2;
+      // Ignore centered system notices (e.g. "You can now rate each other")
+      const isCenteredNotice =
+        Math.abs(centerX - midX) < 35 &&
+        r.left > mainRect.left + mainRect.width * 0.18 &&
+        r.right < mainRect.right - mainRect.width * 0.18;
+      if (isCenteredNotice) continue;
+
       const role = centerX < midX ? "buyer" : "seller";
 
-      // Deduplicate adjacent identical DOM nodes
       const sig = `${Math.round(r.top)}::${role}::${txt}`;
       if (seenTexts.has(sig)) continue;
       seenTexts.add(sig);
@@ -155,22 +179,37 @@
       document.querySelector('div[aria-label*="Marketplace" i]') ||
       document.body;
 
-    const links = Array.from(
-      nav.querySelectorAll('a[href*="/messages/t/"], a[href*="/marketplace/inbox"], div[role="row"] a[role="link"]')
+    const candidates = Array.from(
+      nav.querySelectorAll(
+        'a[href*="/messages/t/"], a[href*="/marketplace/inbox"], div[role="row"], div[role="listitem"]'
+      )
     ).filter(isVisible);
 
-    for (const link of links) {
-      const row = link.closest('div[role="row"]') || link;
-      const aria = (row.getAttribute("aria-label") || link.getAttribute("aria-label") || "").toLowerCase();
+    for (const item of candidates) {
+      const link =
+        item.tagName === "A"
+          ? item
+          : item.querySelector('a[role="link"], div[role="button"]') || item;
+      const aria = (
+        item.getAttribute("aria-label") ||
+        link.getAttribute("aria-label") ||
+        ""
+      ).toLowerCase();
       const hasUnreadAria =
         aria.includes("unread") ||
-        Boolean(row.querySelector('[aria-label*="unread" i], [aria-label*="Mark as read" i]'));
+        Boolean(
+          item.querySelector(
+            '[aria-label*="unread" i], [aria-label*="Mark as read" i]'
+          )
+        );
 
-      // Check for bold unread text inside the thread preview
       let hasBoldText = false;
-      const spans = row.querySelectorAll("span");
+      const spans = item.querySelectorAll("span");
       for (const s of spans) {
-        const weight = parseInt(window.getComputedStyle(s).fontWeight || "400", 10);
+        const weight = parseInt(
+          window.getComputedStyle(s).fontWeight || "400",
+          10
+        );
         const t = (s.textContent || "").trim();
         if (weight >= 600 && t.length > 2 && !t.includes("Marketplace")) {
           hasBoldText = true;
@@ -179,12 +218,16 @@
       }
 
       if (hasUnreadAria || hasBoldText) {
-        // Don't re-click the currently open thread
         const href = link.getAttribute("href") || "";
-        if (href && window.location.pathname && href.includes(window.location.pathname)) {
+        if (
+          href &&
+          window.location.pathname &&
+          href.includes(window.location.pathname)
+        ) {
           continue;
         }
         lastUnreadClickAt = now;
+        log("Opening unread thread:", href || aria || "row");
         showPill("MovingOn AI Seller: Opening unread message...");
         link.click();
         return true;
@@ -195,35 +238,48 @@
 
   async function sendReplyInMessenger(replyText) {
     const composer = findComposer();
-    if (!composer) return false;
+    if (!composer) {
+      log("Composer not found");
+      return false;
+    }
 
     composer.focus();
-    await sleep(120);
+    composer.click();
+    await sleep(150);
 
-    // Clear existing draft if any, then insert text cleanly for Lexical/Draft.js
-    document.execCommand("selectAll", false, null);
-    document.execCommand("insertText", false, replyText);
-    composer.dispatchEvent(
-      new InputEvent("input", {
+    // 1. Primary: Lexical-native synthetic paste event (updates Lexical internal state reliably)
+    try {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", replyText);
+      const pasteEvent = new ClipboardEvent("paste", {
         bubbles: true,
-        data: replyText,
-        inputType: "insertText",
-      })
-    );
-    await sleep(250);
+        cancelable: true,
+        clipboardData: dt,
+      });
+      composer.dispatchEvent(pasteEvent);
+    } catch {
+      // fallback below
+    }
+    await sleep(200);
 
-    // Verify text actually landed in the composer before sending
-    const currentText = (composer.textContent || "").trim();
-    if (!currentText) {
+    // 2. Fallback: execCommand insertText if paste did not populate the composer
+    if (!(composer.textContent || "").trim()) {
+      document.execCommand("selectAll", false, null);
+      document.execCommand("insertText", false, replyText);
       composer.dispatchEvent(
-        new InputEvent("beforeinput", {
+        new InputEvent("input", {
           bubbles: true,
-          cancelable: true,
           data: replyText,
           inputType: "insertText",
         })
       );
-      await sleep(200);
+      await sleep(250);
+    }
+
+    const landedText = (composer.textContent || "").trim();
+    log("Text in composer before send:", landedText);
+    if (!landedText) {
+      return false;
     }
 
     const sendBtn = Array.from(
@@ -233,24 +289,33 @@
     ).find((el) => {
       if (!isVisible(el)) return false;
       const label = (el.getAttribute("aria-label") || "").toLowerCase();
-      return !label.includes("like") && !label.includes("voice") && !label.includes("sticker");
+      return (
+        !label.includes("like") &&
+        !label.includes("voice") &&
+        !label.includes("sticker") &&
+        !label.includes("audio")
+      );
     });
 
     if (sendBtn) {
+      log("Clicking Send button:", sendBtn.getAttribute("aria-label"));
       sendBtn.click();
     } else {
-      composer.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "Enter",
-          code: "Enter",
-          keyCode: 13,
-          which: 13,
-          bubbles: true,
-          cancelable: true,
-        })
-      );
+      log("Pressing Enter in composer");
+      const enterOpts = {
+        key: "Enter",
+        code: "Enter",
+        keyCode: 13,
+        which: 13,
+        bubbles: true,
+        cancelable: true,
+      };
+      composer.dispatchEvent(new KeyboardEvent("keydown", enterOpts));
+      composer.dispatchEvent(new KeyboardEvent("keypress", enterOpts));
+      composer.dispatchEvent(new KeyboardEvent("keyup", enterOpts));
     }
-    await sleep(300);
+
+    await sleep(400);
     return true;
   }
 
@@ -275,7 +340,7 @@
 
     const composer = findComposer();
     const { messages, latestIncoming } = composer
-      ? extractConversation()
+      ? extractConversation(composer)
       : { messages: [], latestIncoming: null };
 
     const savedKeys = Array.isArray(storage?.movingon_replied_keys)
@@ -283,9 +348,12 @@
       : [];
 
     if (!latestIncoming) {
-      // No unanswered buyer message in current thread -> check sidebar for unread threads
       if (!clickNextUnreadThread()) {
-        showPill("MovingOn AI Seller: Watching inbox");
+        const lastRole =
+          messages.length > 0 ? messages[messages.length - 1].role : "none";
+        showPill(
+          `MovingOn AI Seller: Watching (${messages.length} msgs, last: ${lastRole})`
+        );
       }
       return;
     }
@@ -301,7 +369,6 @@
       return;
     }
 
-    // Backoff if a previous attempt failed for this exact message
     const lastFail = failedAttempts.get(latestIncoming.threadKey) || 0;
     if (Date.now() - lastFail < 15000) return;
 
@@ -318,13 +385,13 @@
         price: 0,
       };
 
-    // Build prior conversation history (excluding the latest buyer message we are replying to)
     const history = messages
       .slice(0, -1)
       .slice(-10)
       .map((m) => ({ role: m.role, text: m.text }));
 
     isReplying = true;
+    log("Generating reply for:", latestIncoming.text, "listing:", matchedListing.title);
     showPill("MovingOn AI Seller: Writing reply...");
 
     try {
@@ -349,6 +416,7 @@
 
       const replyText = resp?.data?.reply;
       if (resp?.ok && replyText) {
+        log("Got reply from API:", replyText);
         const sent = await sendReplyInMessenger(replyText);
         if (sent) {
           repliedKeys.add(latestIncoming.threadKey);
@@ -357,13 +425,15 @@
           showPill("MovingOn AI Seller: ✓ Replied to buyer", true);
         } else {
           failedAttempts.set(latestIncoming.threadKey, Date.now());
-          showPill("MovingOn AI Seller: Composer not ready");
+          showPill("MovingOn AI Seller: Could not type in box");
         }
       } else {
+        log("API error:", resp?.error);
         failedAttempts.set(latestIncoming.threadKey, Date.now());
-        showPill("MovingOn AI Seller: Retrying...");
+        showPill(`MovingOn AI Seller: API error`);
       }
-    } catch {
+    } catch (err) {
+      log("Exception:", err);
       failedAttempts.set(latestIncoming.threadKey, Date.now());
       showPill("MovingOn AI Seller: Retrying...");
     } finally {
@@ -371,7 +441,6 @@
     }
   }
 
-  // Listen for background poll pings
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg?.type === "PING_AI_SELLER_CHECK") {
