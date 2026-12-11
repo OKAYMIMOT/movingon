@@ -16,6 +16,7 @@ let movingOnTabId = null;
 let unlistTabId = null;
 let unlistQueue = [];
 let activeUnlistTitle = null;
+let unlistAllMode = false;
 let unlistTotal = 0;
 let unlistIndex = 0;
 let unlistWatchdog = null;
@@ -28,14 +29,26 @@ function startNextUnlistJob() {
     clearTimeout(unlistWatchdog);
     unlistWatchdog = null;
   }
-  if (unlistQueue.length === 0) {
+  if (!unlistAllMode && unlistQueue.length === 0) {
+    activeUnlistTitle = null;
+    startedUnlistKey = null;
+    returnToMovingOnTab();
+    return;
+  }
+  if (unlistAllMode && unlistIndex >= 50) {
+    unlistAllMode = false;
     activeUnlistTitle = null;
     startedUnlistKey = null;
     returnToMovingOnTab();
     return;
   }
 
-  activeUnlistTitle = unlistQueue.shift();
+  activeUnlistTitle = unlistQueue.shift() || (unlistAllMode ? "__ANY_ACTIVE_LISTING__" : null);
+  if (!activeUnlistTitle) {
+    startedUnlistKey = null;
+    returnToMovingOnTab();
+    return;
+  }
   unlistIndex += 1;
   startedUnlistKey = null;
   const targetUrl = "https://www.facebook.com/marketplace/you/selling";
@@ -255,6 +268,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       movingOnTabId = sender.tab.id;
     }
     unlistQueue = msg.titles.filter(Boolean);
+    unlistAllMode = Boolean(msg.unlistAll);
     unlistTotal = unlistQueue.length;
     unlistIndex = 0;
     activeUnlistTitle = null;
@@ -269,6 +283,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const title = tabId && tabId === unlistTabId ? activeUnlistTitle : null;
     sendResponse({
       title,
+      unlistAll: unlistAllMode,
       index: unlistIndex,
       total: unlistTotal,
       key: `${unlistIndex}:${title || ""}`,
@@ -588,7 +603,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "UNLIST_ITEM_DONE") {
     const tabId = sender?.tab?.id;
     if (tabId && tabId === unlistTabId) {
-      setTimeout(() => startNextUnlistJob(), 500);
+      if (msg.noneLeft) {
+        unlistQueue = [];
+        unlistAllMode = false;
+        activeUnlistTitle = null;
+        startedUnlistKey = null;
+        returnToMovingOnTab();
+      } else {
+        setTimeout(() => startNextUnlistJob(), 500);
+      }
     }
     sendResponse({ ok: true });
     return true;

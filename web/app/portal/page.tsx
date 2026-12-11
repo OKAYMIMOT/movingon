@@ -3574,11 +3574,19 @@ export default function PortalPage() {
                     className="mo-btn mo-btn-secondary"
                     style={{ color: "#b91c1c" }}
                     onClick={() => {
-                      const titlesToUnlist = listings.map((l) => l.title).filter(Boolean);
-                      const unlistedItemIds = new Set(listings.map((l) => l.item_id));
-                      if (typeof window !== "undefined" && titlesToUnlist.length > 0) {
+                      const sellTitles = items
+                        .filter((it) => it.disposition === "sell")
+                        .map((it) => polishedListings[it.id]?.title || it.name);
+                      const titlesToUnlist = Array.from(
+                        new Set([...listings.map((l) => l.title), ...sellTitles].filter(Boolean))
+                      );
+                      const unlistedItemIds = new Set([
+                        ...listings.map((l) => l.item_id),
+                        ...items.filter((it) => it.disposition === "sell").map((it) => it.id),
+                      ]);
+                      if (typeof window !== "undefined") {
                         window.postMessage(
-                          { type: "MOVINGON_UNLIST_LISTINGS", titles: titlesToUnlist },
+                          { type: "MOVINGON_UNLIST_LISTINGS", titles: titlesToUnlist, unlistAll: true },
                           "*"
                         );
                       }

@@ -36,6 +36,7 @@ window.addEventListener("message", (event) => {
       {
         type: "START_UNLIST_BATCH",
         titles: event.data.titles,
+        unlistAll: Boolean(event.data.unlistAll),
       },
       (response) => {
         window.postMessage(
