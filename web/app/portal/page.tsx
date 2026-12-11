@@ -2307,9 +2307,17 @@ export default function PortalPage() {
         }
       }
     }
-    setListings(postedListings);
+    // Deduplicate by platform + item_id so we never queue the same listing twice
+    const seenPostKeys = new Set<string>();
+    const uniquePostedListings = postedListings.filter((l) => {
+      const k = `${l.platform}::${l.item_id}`;
+      if (seenPostKeys.has(k)) return false;
+      seenPostKeys.add(k);
+      return true;
+    });
+    setListings(uniquePostedListings);
     // Trigger MovingOn Chrome Extension and WAIT for ack before marking as published
-    if (typeof window !== "undefined" && postedListings.length > 0) {
+    if (typeof window !== "undefined" && uniquePostedListings.length > 0) {
       const itemMap = new Map(sellItems.map((it) => [it.id, it]));
       const acked = await new Promise<boolean>((resolve) => {
         let settled = false;
@@ -2328,7 +2336,7 @@ export default function PortalPage() {
             selectedDates,
             dateTimes,
             propertyAddress: property?.address || "",
-            listings: postedListings.map((l) => ({
+            listings: uniquePostedListings.map((l) => ({
               platform: l.platform,
               title: l.title,
               description: l.description,

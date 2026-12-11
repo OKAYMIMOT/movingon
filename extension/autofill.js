@@ -521,12 +521,12 @@
     }
   }
 
-  // STEP 2 -> STEP 3: Click Publish immediately (or Next -> Publish)
+  // STEP 2 -> STEP 3: Click Publish ONCE (never double-click while FB is uploading photo, or FB creates duplicate listings!)
   let clickedPublish = false;
   const alreadyPublish = findEnabledButtonByText(["publish"]);
   if (alreadyPublish) {
     alreadyPublish.scrollIntoView({ block: "center" });
-    clickReactElement(alreadyPublish);
+    alreadyPublish.click();
     clickedPublish = true;
   } else {
     const clickedNext2 = await waitForAndClick(["next"], 6000);
@@ -536,28 +536,28 @@
     clickedPublish = await waitForAndClick(["publish"], 12000);
   }
 
-  // Wait for Facebook's publish mutation to complete (URL leaves /create or up to 6s)
+  // Wait up to 12s for Facebook's publish mutation to complete and leave /marketplace/create
   const publishStart = Date.now();
   while (
-    Date.now() - publishStart < 6000 &&
+    Date.now() - publishStart < 12000 &&
     window.location.pathname.includes("/marketplace/create")
   ) {
-    await sleep(300);
+    await sleep(350);
   }
 
-  // If still on /marketplace/create, retry clicking Publish once more
-  if (window.location.pathname.includes("/marketplace/create")) {
+  // Only retry Publish if we NEVER clicked Publish yet (never double-click an in-flight publish!)
+  if (!clickedPublish && window.location.pathname.includes("/marketplace/create")) {
     const retryPub = findEnabledButtonByText(["publish"]);
     if (retryPub) {
       retryPub.scrollIntoView({ block: "center" });
-      clickReactElement(retryPub);
+      retryPub.click();
       clickedPublish = true;
       const retryStart = Date.now();
       while (
-        Date.now() - retryStart < 5000 &&
+        Date.now() - retryStart < 8000 &&
         window.location.pathname.includes("/marketplace/create")
       ) {
-        await sleep(300);
+        await sleep(350);
       }
     }
   }
@@ -572,6 +572,9 @@
         : `${progressPrefix}✓ All ${job.batchTotal} published!`,
     !stillOnCreate
   );
-  // Always notify background so the batch loop continues until every selected item is processed
-  chrome.runtime.sendMessage({ type: "JOB_PUBLISHED", jobId: job.jobId, ok: !stillOnCreate });
+  // Always notify background once so the batch loop continues until every selected item is processed
+  if (!window.__movingonSentDoneForJob) {
+    window.__movingonSentDoneForJob = job.jobId;
+    chrome.runtime.sendMessage({ type: "JOB_PUBLISHED", jobId: job.jobId, ok: !stillOnCreate });
+  }
 })();
