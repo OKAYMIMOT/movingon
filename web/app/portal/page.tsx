@@ -3493,6 +3493,46 @@ export default function PortalPage() {
             </div>
           </div>
 
+          <div
+            className="mo-panel"
+            style={{
+              padding: "14px 18px",
+              background: "#ffffff",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ fontSize: 13 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <strong>MovingOn Auto-Poster Chrome Extension</strong>
+                {extensionReady && (
+                  <span
+                    className="mo-tag"
+                    style={{ background: "#dcfce7", color: "#15803d", fontSize: 11 }}
+                  >
+                    ✓ Connected
+                  </span>
+                )}
+              </div>
+              <div className="mo-muted" style={{ fontSize: 12 }}>
+                Install the Chrome extension to auto-publish listings, unlist items, and enable live AI Seller replies.
+              </div>
+            </div>
+            <a
+              href="https://github.com/OKAYMIMOT/movingon/archive/refs/heads/main.zip"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mo-btn mo-btn-primary"
+              style={{ textDecoration: "none", padding: "8px 16px", fontSize: 12, flexShrink: 0 }}
+              title="Download the MovingOn Chrome Extension (unzip and load the extension/ folder in chrome://extensions)"
+            >
+              ⬇ Download Extension
+            </a>
+          </div>
+
           <div className="mo-panel">
             <div className="mo-panel-head">
               <div>
@@ -3563,16 +3603,6 @@ export default function PortalPage() {
                   ✓ Auto-Poster Active
                 </span>
               )}
-              <a
-                href="https://github.com/OKAYMIMOT/movingon/archive/refs/heads/main.zip"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mo-mp-btn"
-                style={{ textDecoration: "none", background: "#f5f5f4", borderColor: "#d6d3d1" }}
-                title="Download the MovingOn Chrome Extension (unzip and load the extension/ folder in chrome://extensions)"
-              >
-                ⬇ Download MovingOn Extension
-              </a>
               {[
                 { name: "Facebook Marketplace", url: "https://www.facebook.com/marketplace/" },
                 { name: "Craigslist", url: "https://post.craigslist.org/" },
@@ -3604,9 +3634,23 @@ export default function PortalPage() {
               })}
             </div>
 
-            <p className="mo-muted" style={{ marginBottom: 12 }}>
+            <p className="mo-muted" style={{ marginBottom: 10 }}>
               All items below are AI-verified for condition and priced at fair market average based on comparable sold listings, with local pickup available.
             </p>
+            <div
+              style={{
+                marginBottom: 12,
+                padding: "9px 12px",
+                borderRadius: 10,
+                background: "#fffbeb",
+                border: "1px solid #fde68a",
+                color: "#92400e",
+                fontSize: 12,
+                lineHeight: 1.45,
+              }}
+            >
+              <strong>Price &amp; Title Check:</strong> Please double-check your listing titles and prices before posting to make sure collectibles, antiques, and high-ticket appliances are priced appropriately.
+            </div>
             {photoActionError && (
               <p className="mo-muted" style={{ marginBottom: 10, color: "#b91c1c" }}>
                 {photoActionError}

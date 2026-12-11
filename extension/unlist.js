@@ -70,19 +70,55 @@
     return false;
   }
 
-  showPill(`MovingOn: Unlisting ${titles.length} post${titles.length > 1 ? "s" : ""}...`);
-  await sleep(1800);
+  function normalizeTitle(str) {
+    return (str || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function findListingTitleEl(targetTitle) {
+    const normTarget = normalizeTitle(targetTitle);
+    const targetWords = normTarget.split(" ").filter((w) => w.length > 2);
+    const allSpans = Array.from(document.querySelectorAll("span, a")).filter(isVisible);
+
+    // Pass 1: exact or direct substring match
+    const direct = allSpans.find((el) => {
+      const txt = normalizeTitle(el.textContent);
+      if (!txt || txt.length < 3) return false;
+      return (
+        txt === normTarget ||
+        (normTarget.length > 4 && txt.includes(normTarget)) ||
+        (txt.length >= 8 && normTarget.includes(txt))
+      );
+    });
+    if (direct) return direct;
+
+    // Pass 2: strong word-overlap match (handles truncated Facebook titles)
+    if (targetWords.length >= 2) {
+      return allSpans.find((el) => {
+        const txt = normalizeTitle(el.textContent);
+        if (!txt || txt.length < 4 || txt.length > 120) return false;
+        const hits = targetWords.filter((w) => txt.includes(w)).length;
+        return hits >= Math.min(2, targetWords.length);
+      });
+    }
+    return null;
+  }
+
+  showPill(`MovingOn: Loading your listings to unlist ${titles.length} post${titles.length > 1 ? "s" : ""}...`);
+
+  // Wait up to 10s for Facebook's Selling page listings to finish rendering
+  const loadStart = Date.now();
+  while (Date.now() - loadStart < 10000) {
+    const hasMoreBtn = Array.from(
+      document.querySelectorAll('div[aria-label*="More" i], button[aria-label*="More" i], div[aria-label*="actions" i]')
+    ).some(isVisible);
+    const hasAnyMatch = titles.some((t) => Boolean(findListingTitleEl(t)));
+    if (hasAnyMatch || (hasMoreBtn && Date.now() - loadStart > 2200)) break;
+    await sleep(400);
+  }
 
   let removedCount = 0;
   for (const targetTitle of titles) {
-    const lowerTarget = targetTitle.toLowerCase().trim();
-    // Find a listing row containing the title text
-    const allSpans = Array.from(document.querySelectorAll("span, a"));
-    const titleEl = allSpans.find((el) => {
-      if (!isVisible(el)) return false;
-      const txt = (el.textContent || "").trim().toLowerCase();
-      return txt === lowerTarget || (txt.length > 4 && txt.includes(lowerTarget));
-    });
+    const titleEl = findListingTitleEl(targetTitle);
     if (!titleEl) continue;
 
     titleEl.scrollIntoView({ block: "center" });
