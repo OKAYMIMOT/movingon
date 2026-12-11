@@ -41,6 +41,19 @@
     return r.width > 0 && r.height > 0;
   }
 
+  function fullClick(el) {
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = Math.round(rect.left + rect.width / 2);
+    const cy = Math.round(rect.top + rect.height / 2);
+    const opts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0 };
+    el.dispatchEvent(new PointerEvent("pointerdown", { ...opts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 1 }));
+    el.dispatchEvent(new MouseEvent("mousedown", { ...opts, buttons: 1 }));
+    el.dispatchEvent(new PointerEvent("pointerup", { ...opts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 0 }));
+    el.dispatchEvent(new MouseEvent("mouseup", { ...opts, buttons: 0 }));
+    el.click();
+  }
+
   function clickMenuOrButton(keywords, root = document) {
     const els = Array.from(
       root.querySelectorAll('div[role="menuitem"], div[role="button"], button, a, span')
@@ -53,7 +66,7 @@
         const aria = (el.getAttribute("aria-label") || "").trim().toLowerCase();
         if (txt === lower || aria === lower) {
           const target = el.closest('[role="menuitem"], [role="button"], button') || el;
-          target.click();
+          fullClick(target);
           return true;
         }
       }
@@ -143,8 +156,16 @@
     }
     if (!moreBtn) continue;
 
-    moreBtn.click();
-    if (await waitAndClickMenuOrButton(["delete listing", "delete"], 3500)) {
+    moreBtn.scrollIntoView({ block: "center" });
+    await sleep(250);
+    fullClick(moreBtn);
+    let clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
+    if (!clickedDeleteMenu) {
+      // Retry clicking "..." once more in case FB closed/ignored the first click
+      fullClick(moreBtn);
+      clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
+    }
+    if (clickedDeleteMenu) {
       const clickInMain = (targets) =>
         new Promise((resolve) => {
           chrome.runtime.sendMessage({ type: "CLICK_FB_DELETE_CONFIRM", targets }, resolve);
