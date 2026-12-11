@@ -351,14 +351,20 @@
 
   async function executeReplyNow(threadPath) {
     if (isReplying) return;
+    if (typeof chrome === "undefined" || !chrome.runtime?.id) return;
     if (window.location.pathname !== threadPath) return;
 
-    const storage = await chrome.storage.local.get([
-      "movingon_ai_seller_enabled",
-      "movingon_ai_seller_context",
-      "movingon_replied_keys",
-      "movingon_sent_texts",
-    ]);
+    let storage;
+    try {
+      storage = await chrome.storage.local.get([
+        "movingon_ai_seller_enabled",
+        "movingon_ai_seller_context",
+        "movingon_replied_keys",
+        "movingon_sent_texts",
+      ]);
+    } catch {
+      return;
+    }
 
     if (storage?.movingon_ai_seller_enabled === false) {
       showPill("MovingOn AI Seller: Paused");
@@ -475,12 +481,18 @@
       return;
     }
     if (isReplying) return;
+    if (typeof chrome === "undefined" || !chrome.runtime?.id) return;
 
-    const storage = await chrome.storage.local.get([
-      "movingon_ai_seller_enabled",
-      "movingon_replied_keys",
-      "movingon_sent_texts",
-    ]);
+    let storage;
+    try {
+      storage = await chrome.storage.local.get([
+        "movingon_ai_seller_enabled",
+        "movingon_replied_keys",
+        "movingon_sent_texts",
+      ]);
+    } catch {
+      return;
+    }
 
     const enabled = storage?.movingon_ai_seller_enabled !== false;
     if (!enabled) {
