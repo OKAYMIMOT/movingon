@@ -51,7 +51,7 @@
       Object.assign(pill.style, {
         position: "fixed",
         bottom: "20px",
-        right: "20px",
+        left: "20px",
         zIndex: "2147483647",
         padding: "8px 14px",
         borderRadius: "999px",
@@ -102,7 +102,7 @@
       return true;
     }
     if (
-      /^(view listing|view buyer|mark as sold|mark as pending|rate buyer|more options|buyer is asking about|you listed this|end-to-end encrypted|messages and calls are secured|create a plan|suggested replies|beware of common scams|watch out for fake emails|learn more|message sent)/i.test(
+      /^(view listing|view buyer|mark as sold|mark as pending|rate buyer|more options|buyer is asking about|you listed this|end-to-end encrypted|messages and calls are secured|create a plan|suggested replies|beware of common scams|watch out for fake emails|to help identify and reduce scams|learn more|message sent)/i.test(
         txt
       )
     ) {
@@ -138,6 +138,7 @@
 
   function extractConversation(composer, savedSentTexts) {
     const main =
+      (composer && composer.closest('div[role="dialog"]')) ||
       (composer && composer.closest('div[role="main"]')) ||
       document.querySelector('div[role="main"]') ||
       document.body;
