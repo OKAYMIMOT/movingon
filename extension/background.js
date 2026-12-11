@@ -56,6 +56,9 @@ function startNextUnlistJob() {
       if (chrome.runtime.lastError || !existingTab) {
         unlistTabId = null;
         chrome.tabs.create({ url: targetUrl, active: true }, onTabReady);
+      } else if ((existingTab.url || "").includes("/marketplace/you/selling")) {
+        // Force a genuine full reload so FB renders a clean DOM for the next item
+        chrome.tabs.reload(unlistTabId, {}, () => onTabReady(existingTab));
       } else {
         chrome.tabs.update(unlistTabId, { url: targetUrl, active: true }, onTabReady);
       }

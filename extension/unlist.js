@@ -93,7 +93,14 @@
   function findListingTitleEl(targetTitle) {
     const normTarget = normalizeTitle(targetTitle);
     const targetWords = normTarget.split(" ").filter((w) => w.length > 2);
-    const allSpans = Array.from(document.querySelectorAll("span, a")).filter(isVisible);
+    const mainRoot = document.querySelector('div[role="main"]') || document;
+    const allSpans = Array.from(mainRoot.querySelectorAll("span, a")).filter((el) => {
+      if (!isVisible(el)) return false;
+      // Ignore the right-hand "Promote your listings" ad preview column
+      const rect = el.getBoundingClientRect();
+      if (rect.left > window.innerWidth * 0.72) return false;
+      return true;
+    });
 
     // Pass 1: exact or direct substring match
     const direct = allSpans.find((el) => {
