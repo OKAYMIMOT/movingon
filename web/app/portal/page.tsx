@@ -2345,7 +2345,7 @@ export default function PortalPage() {
             window.removeEventListener("message", onAck);
             resolve(false);
           }
-        }, 2500);
+        }, 6000);
       });
       if (!acked) {
         setError(

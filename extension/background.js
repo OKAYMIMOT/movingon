@@ -170,6 +170,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       batchTotal: msg.listings.length,
       autoSubmit: true,
     }));
+    // Respond immediately so the MovingOn portal never hits an ACK timeout during MV3 wake-up
+    sendResponse({ ok: true, count: listings.length });
     chrome.storage.local.set({
       movingon_last_batch_count: listings.length,
       movingon_last_batch_at: batchTs,
@@ -188,7 +190,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     });
     jobQueue = listings;
     startNextJob();
-    sendResponse({ ok: true, count: listings.length });
     return true;
   }
 
