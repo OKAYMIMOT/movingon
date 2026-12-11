@@ -139,15 +139,17 @@
 
     moreBtn.click();
     if (await waitAndClickMenuOrButton(["delete listing", "delete"], 3500)) {
-      // Wait for the visible "Delete listing" confirmation dialog to appear
+      // Wait for the visible "Are you sure you want to delete" confirmation dialog to appear
       let confirmDialog = null;
       const dlgStart = Date.now();
       while (Date.now() - dlgStart < 3500 && !confirmDialog) {
         await sleep(150);
         const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(isVisible);
         confirmDialog =
-          dialogs.find((d) => (d.textContent || "").toLowerCase().includes("delete")) ||
-          dialogs[dialogs.length - 1] ||
+          dialogs.find((d) => {
+            const t = (d.textContent || "").toLowerCase();
+            return t.includes("are you sure") || (t.includes("cancel") && t.includes("delete"));
+          }) ||
           null;
       }
 
@@ -158,15 +160,18 @@
           chrome.runtime.sendMessage({ type: "CLICK_FB_DELETE_CONFIRM" }, resolve);
         });
         await sleep(300);
-        const searchRoot = confirmDialog || document;
-        clickMenuOrButton(["delete", "confirm", "yes"], searchRoot);
+        if (confirmDialog) {
+          clickMenuOrButton(["delete", "confirm", "yes"], confirmDialog);
+        }
 
         // Wait up to 2.5s for the confirmation dialog to actually close
         const closeStart = Date.now();
         while (Date.now() - closeStart < 2500) {
-          const stillOpen = Array.from(document.querySelectorAll('[role="dialog"]')).some(
-            (d) => isVisible(d) && (d.textContent || "").toLowerCase().includes("delete")
-          );
+          const stillOpen = Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => {
+            if (!isVisible(d)) return false;
+            const t = (d.textContent || "").toLowerCase();
+            return t.includes("are you sure") || (t.includes("cancel") && t.includes("delete"));
+          });
           if (!stillOpen) {
             dialogClosed = true;
             break;

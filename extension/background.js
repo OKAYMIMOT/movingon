@@ -420,16 +420,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           };
           const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(isVis);
           const dlg =
-            dialogs.find((d) => (d.textContent || "").toLowerCase().includes("delete")) ||
-            dialogs[dialogs.length - 1];
-          if (!dlg) return { ok: false, reason: "no_dialog" };
+            dialogs.find((d) => {
+              const t = (d.textContent || "").toLowerCase();
+              return t.includes("are you sure") || (t.includes("cancel") && t.includes("delete"));
+            }) || dialogs[dialogs.length - 1];
 
-          const btns = Array.from(dlg.querySelectorAll('div[role="button"], button')).filter(isVis);
-          const delBtn = btns.find((b) => {
+          const searchRoot = dlg || document;
+          let btns = Array.from(searchRoot.querySelectorAll('div[role="button"], button')).filter(isVis);
+          let delBtn = btns.find((b) => {
             const txt = (b.textContent || "").trim().toLowerCase();
             const aria = (b.getAttribute("aria-label") || "").trim().toLowerCase();
             return txt === "delete" || aria === "delete";
           });
+          // Fallback: scan entire document for the topmost visible exact "Delete" button
+          if (!delBtn) {
+            const allBtns = Array.from(document.querySelectorAll('div[role="button"], button')).filter(isVis);
+            const matches = allBtns.filter((b) => {
+              const txt = (b.textContent || "").trim().toLowerCase();
+              const aria = (b.getAttribute("aria-label") || "").trim().toLowerCase();
+              return txt === "delete" || aria === "delete";
+            });
+            delBtn = matches[matches.length - 1] || null;
+          }
           if (!delBtn) return { ok: false, reason: "no_delete_btn" };
 
           const makeEv = (node, type) => ({
