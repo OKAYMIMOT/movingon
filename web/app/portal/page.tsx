@@ -54,21 +54,72 @@ export default function PortalPage() {
 
   function goToStep(nextStep: Step) {
     setStep((prev) => {
-      if (prev !== nextStep && typeof window !== "undefined") {
-        window.history.pushState({ moStep: nextStep }, "");
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem("movingon_portal_step", nextStep);
+        } catch {
+          // ignore storage errors
+        }
+        if (prev !== nextStep) {
+          window.history.pushState({ moStep: nextStep }, "");
+        }
       }
       return nextStep;
     });
   }
 
+  // Helper to read/write cached item thumbnails so photos never vanish on Page 2/3 after listing or refresh
+  function readCachedItemImages(): Record<number, string> {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem("movingon_item_images");
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveCachedItemImages(list: Array<{ id: number; image_url?: string }>) {
+    if (typeof window === "undefined") return;
+    try {
+      const existing = readCachedItemImages();
+      let changed = false;
+      for (const it of list) {
+        if (it.image_url && existing[it.id] !== it.image_url) {
+          existing[it.id] = it.image_url;
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      const entries = Object.entries(existing);
+      // Keep most recent 40 item thumbnails to stay well within localStorage quota
+      const trimmed = Object.fromEntries(entries.slice(-40));
+      window.localStorage.setItem("movingon_item_images", JSON.stringify(trimmed));
+    } catch {
+      // ignore quota errors
+    }
+  }
+
   // Browser Back button navigates to previous portal step instead of jumping out to Get Started
   useEffect(() => {
     if (typeof window === "undefined") return;
-    window.history.replaceState({ moStep: "camera" }, "");
+    const savedStep = window.localStorage.getItem("movingon_portal_step") as Step | null;
+    const initialStep: Step =
+      savedStep === "camera" || savedStep === "review" || savedStep === "schedule"
+        ? savedStep
+        : "camera";
+    window.history.replaceState({ moStep: initialStep }, "");
     const onPopState = (e: PopStateEvent) => {
       const target = e.state?.moStep as Step | undefined;
       if (target === "camera" || target === "review" || target === "schedule") {
         setStep(target);
+        try {
+          window.localStorage.setItem("movingon_portal_step", target);
+        } catch {
+          // ignore
+        }
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -137,10 +188,11 @@ export default function PortalPage() {
                 delete localDispositionRef.current[r.id];
               }
               const useLocal = Boolean(localDispositionRef.current[r.id]);
+              const cachedImages = readCachedItemImages();
               return {
                 ...r,
                 disposition: useLocal ? localDispositionRef.current[r.id].value : remoteDisp,
-                image_url: r.image_url || prevById.get(r.id)?.image_url,
+                image_url: r.image_url || prevById.get(r.id)?.image_url || cachedImages[r.id],
               };
             });
           const localPending = prev.filter(
@@ -222,6 +274,9 @@ export default function PortalPage() {
 
   useEffect(() => {
     itemsRef.current = items;
+    if (items.length > 0) {
+      saveCachedItemImages(items);
+    }
   }, [items]);
 
   // Listings, dates & junk removal state
@@ -377,6 +432,174 @@ export default function PortalPage() {
   const [polishedListings, setPolishedListings] = useState<
     Record<number, { title: string; description: string }>
   >({});
+  const sessionRestoredRef = useRef(false);
+
+  // Restore full session (auth token, current page/step, pickup dates, posted status, polished copy, and cached photos) on browser refresh
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const savedToken = window.localStorage.getItem("movingon_auth_token");
+        const savedDemo = window.localStorage.getItem("movingon_demo_mode") === "true";
+        const savedEmail = window.localStorage.getItem("movingon_user_email") || "";
+        const savedPhone = window.localStorage.getItem("movingon_user_phone") || "";
+        const savedStep = window.localStorage.getItem("movingon_portal_step") as Step | null;
+        const savedDatesRaw = window.localStorage.getItem("movingon_selected_dates");
+        const savedDateTimesRaw = window.localStorage.getItem("movingon_date_times");
+        const savedOrdersPlaced = window.localStorage.getItem("movingon_orders_placed") === "true";
+        const savedPolishedRaw = window.localStorage.getItem("movingon_polished_listings");
+
+        if (savedEmail) setEmail(savedEmail);
+        if (savedPhone) setPhone(savedPhone);
+        if (savedDatesRaw) {
+          const parsedDates = JSON.parse(savedDatesRaw);
+          if (Array.isArray(parsedDates)) {
+            setSelectedDates(parsedDates.filter((d): d is string => typeof d === "string"));
+          }
+        }
+        if (savedDateTimesRaw) {
+          const parsedTimes = JSON.parse(savedDateTimesRaw);
+          if (parsedTimes && typeof parsedTimes === "object") {
+            setDateTimes(parsedTimes);
+          }
+        }
+        if (savedPolishedRaw) {
+          const parsedPolished = JSON.parse(savedPolishedRaw);
+          if (parsedPolished && typeof parsedPolished === "object") {
+            setPolishedListings(parsedPolished);
+          }
+        }
+        if (savedOrdersPlaced) {
+          setOrdersPlaced(true);
+        }
+
+        const restoredStep: Step =
+          savedStep === "camera" || savedStep === "review" || savedStep === "schedule"
+            ? savedStep
+            : "camera";
+
+        if (savedDemo && savedToken === "demo-token") {
+          setDemoMode(true);
+          setToken("demo-token");
+          setProperty({
+            id: 1,
+            name: "1420 Oakwood Ave, Portland, OR",
+            address: "1420 Oakwood Ave, Portland, OR",
+            owner_id: 1,
+            status: "active",
+          });
+          setProviders([
+            { id: 1, name: "Metro Junk & Estate Haulers", service_type: "junk_removal", contact_email: "dispatch@metrohaul.example" },
+            { id: 2, name: "ClearHome Eco Removal", service_type: "junk_removal", contact_email: "schedule@clearhome.example" },
+          ]);
+          const savedDemoItemsRaw = window.localStorage.getItem("movingon_demo_items");
+          if (savedDemoItemsRaw) {
+            const parsedDemoItems = JSON.parse(savedDemoItemsRaw);
+            if (Array.isArray(parsedDemoItems)) {
+              const cachedImages = readCachedItemImages();
+              const hydratedDemo = parsedDemoItems.map((it) => ({
+                ...it,
+                image_url: it.image_url || cachedImages[it.id],
+              }));
+              setItems(hydratedDemo);
+              itemsRef.current = hydratedDemo;
+            }
+          }
+          setShowCameraModal(restoredStep === "camera");
+          setStep(restoredStep);
+          return;
+        }
+
+        if (savedToken) {
+          setToken(savedToken);
+          setShowCameraModal(restoredStep === "camera");
+          setStep(restoredStep);
+          try {
+            const props = await listProperties(savedToken);
+            if (cancelled) return;
+            const activeProp = props[0] ?? null;
+            setProperty(activeProp);
+            if (activeProp) {
+              const [roomsRaw, existingItems, existingListings, provs] = await Promise.all([
+                listRooms(savedToken, activeProp.id),
+                listItems(savedToken, activeProp.id),
+                listListings(savedToken, activeProp.id),
+                listProviders(savedToken),
+              ]);
+              if (cancelled) return;
+              let rooms = roomsRaw;
+              if (rooms.length === 0) {
+                const defaultRoom = await createRoom(savedToken, activeProp.id, "Home Walkthrough");
+                rooms = [defaultRoom];
+              }
+              roomIdRef.current = rooms[0]?.id ?? null;
+              const cachedImages = readCachedItemImages();
+              if (existingItems.length > 0) {
+                const normalized = existingItems.map((it) => ({
+                  ...it,
+                  disposition:
+                    it.disposition === "sell" ||
+                    it.disposition === "keep" ||
+                    it.disposition === "remove" ||
+                    it.disposition === "donate"
+                      ? it.disposition
+                      : "keep",
+                  image_url: it.image_url || cachedImages[it.id],
+                }));
+                setItems(normalized);
+                itemsRef.current = normalized;
+              }
+              setListings(existingListings);
+              if (existingListings.length > 0) {
+                setOrdersPlaced(true);
+              }
+              setProviders(
+                provs.length > 0
+                  ? provs
+                  : [
+                      { id: 1, name: "1-800-GOT-JUNK? Local Crew", service_type: "junk_removal", contact_email: "dispatch@1800gotjunk.local" },
+                      { id: 2, name: "Junk King — Local Hauling", service_type: "junk_removal", contact_email: "schedule@junkking.local" },
+                      { id: 3, name: "College Hunks Hauling Junk", service_type: "junk_removal", contact_email: "pickup@collegehunks.local" },
+                    ]
+              );
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : "";
+            // Only log out if the token is actually expired/unauthorized
+            if (msg.includes("401") || msg.toLowerCase().includes("unauthorized") || msg.toLowerCase().includes("invalid token")) {
+              window.localStorage.removeItem("movingon_auth_token");
+              setToken(null);
+            }
+          }
+        }
+      } catch {
+        // ignore storage errors
+      } finally {
+        sessionRestoredRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist pickup dates, time windows, posted status, and polished listings across refreshes
+  useEffect(() => {
+    if (typeof window === "undefined" || !sessionRestoredRef.current) return;
+    try {
+      window.localStorage.setItem("movingon_selected_dates", JSON.stringify(selectedDates));
+      window.localStorage.setItem("movingon_date_times", JSON.stringify(dateTimes));
+      window.localStorage.setItem("movingon_orders_placed", String(ordersPlaced));
+      window.localStorage.setItem("movingon_polished_listings", JSON.stringify(polishedListings));
+      if (demoMode) {
+        const slimDemo = items.map(({ image_url: _img, ...rest }) => rest);
+        window.localStorage.setItem("movingon_demo_items", JSON.stringify(slimDemo));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [selectedDates, dateTimes, ordersPlaced, polishedListings, demoMode, items]);
   const [polishingListingId, setPolishingListingId] = useState<number | null>(
     null
   );
@@ -2135,6 +2358,13 @@ export default function PortalPage() {
       }
       const res = await login(email, password);
       setToken(res.access_token);
+      try {
+        window.localStorage.setItem("movingon_auth_token", res.access_token);
+        window.localStorage.setItem("movingon_demo_mode", "false");
+        window.localStorage.setItem("movingon_user_email", email);
+      } catch {
+        // ignore storage errors
+      }
 
       let props = await listProperties(res.access_token);
       if (isRegister && address.trim()) {
@@ -2157,18 +2387,26 @@ export default function PortalPage() {
           rooms = [defaultRoom];
         }
         roomIdRef.current = rooms[0]?.id ?? null;
+        const cachedImages = readCachedItemImages();
         if (existingItems.length > 0) {
           const normalized = existingItems.map((it) => ({
             ...it,
             disposition:
-              it.disposition === "sell" || it.disposition === "keep" || it.disposition === "remove"
+              it.disposition === "sell" ||
+              it.disposition === "keep" ||
+              it.disposition === "remove" ||
+              it.disposition === "donate"
                 ? it.disposition
                 : "keep",
+            image_url: it.image_url || cachedImages[it.id],
           }));
           setItems(normalized);
           itemsRef.current = normalized;
         }
         setListings(existingListings);
+        if (existingListings.length > 0) {
+          setOrdersPlaced(true);
+        }
         setProviders(
           provs.length > 0
             ? provs
@@ -2192,6 +2430,12 @@ export default function PortalPage() {
     setError(null);
     setDemoMode(true);
     setToken("demo-token");
+    try {
+      window.localStorage.setItem("movingon_auth_token", "demo-token");
+      window.localStorage.setItem("movingon_demo_mode", "true");
+    } catch {
+      // ignore storage errors
+    }
     setProperty({
       id: 1,
       name: address.trim() || "1420 Oakwood Ave, Portland, OR",
