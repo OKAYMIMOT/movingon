@@ -118,11 +118,17 @@
 
   let removedCount = 0;
   for (const targetTitle of titles) {
-    const titleEl = findListingTitleEl(targetTitle);
+    // Poll up to 4s for the next listing card to be present after FB re-renders the list
+    let titleEl = null;
+    const findStart = Date.now();
+    while (Date.now() - findStart < 4000 && !titleEl) {
+      titleEl = findListingTitleEl(targetTitle);
+      if (!titleEl) await sleep(300);
+    }
     if (!titleEl) continue;
 
     titleEl.scrollIntoView({ block: "center" });
-    await sleep(250);
+    await sleep(350);
 
     // Walk up to the listing card and click its "..." more options button
     let container = titleEl.parentElement;
@@ -184,7 +190,8 @@
 
       removedCount += 1;
       showPill(`MovingOn: Deleted ${removedCount}/${titles.length}...`);
-      await sleep(900);
+      // Wait for Facebook to remove the deleted card and re-render remaining listings
+      await sleep(1600);
     }
   }
 
