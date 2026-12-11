@@ -2471,7 +2471,7 @@ export default function PortalPage() {
     }
   }
 
-  async function handlePlaceAllOrders() {
+  async function handlePlaceAllOrders(onlyItemIds?: number[]) {
     if (ordersLoading) return;
     if (
       selectedDates.length === 0 ||
@@ -2482,10 +2482,16 @@ export default function PortalPage() {
       );
       return;
     }
+    const publishedIds = new Set(
+      listings.filter((l) => l.status === "published").map((l) => l.item_id)
+    );
+    const sellItems = Array.isArray(onlyItemIds) && onlyItemIds.length > 0
+      ? items.filter((it) => it.disposition === "sell" && onlyItemIds.includes(it.id))
+      : items.filter((it) => it.disposition === "sell" && !publishedIds.has(it.id));
+    if (sellItems.length === 0) return;
     setError(null);
     setOrdersLoading(true);
     try {
-    const sellItems = items.filter((it) => it.disposition === "sell");
     // Ensure every sell item has completed studio photo enhancement & copy before posting
     for (const it of sellItems) {
       if (autoPrepStatus[it.id] !== "ready") {
@@ -2495,7 +2501,7 @@ export default function PortalPage() {
     }
     if (demoMode) {
       const generated: MarketplaceListing[] = sellItems.map((it, i) => ({
-        id: i + 1,
+        id: Date.now() + i,
         property_id: property?.id ?? 1,
         item_id: it.id,
         platform: i % 2 === 0 ? "Facebook Marketplace" : "eBay",
@@ -2506,7 +2512,16 @@ export default function PortalPage() {
         external_id: null,
         external_url: null,
       }));
-      setListings(generated);
+      setListings((prev) => {
+        const merged = [...prev, ...generated];
+        const seen = new Set<string>();
+        return merged.filter((l) => {
+          const k = `${l.platform}::${l.item_id}`;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+      });
       setOrdersPlaced(true);
       schedulePostedPhotoCleanup(sellItems.map((i) => i.id));
       return;
@@ -2521,9 +2536,9 @@ export default function PortalPage() {
     for (const it of sellItems) {
       const polished = polishedListings[it.id];
       const title = polished?.title || it.name;
-      const description =
-        polished?.description || `${it.name} (${it.condition}) — Part of an estate sale.`;
       const price = roundToNearest5(it.estimated_value ?? 100);
+      const description =
+        polished?.description || `${it.name} in ${it.condition} condition. ${price}$ firm, door pickup.`;
       for (const platform of platforms) {
         try {
           const draft = await createListing(token, property.id, it.id, {
@@ -2559,7 +2574,16 @@ export default function PortalPage() {
       seenPostKeys.add(k);
       return true;
     });
-    setListings(uniquePostedListings);
+    setListings((prev) => {
+      const merged = [...prev, ...uniquePostedListings];
+      const seen = new Set<string>();
+      return merged.filter((l) => {
+        const k = `${l.platform}::${l.item_id}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    });
     // Trigger MovingOn Chrome Extension and WAIT for ack before marking as published
     if (typeof window !== "undefined" && uniquePostedListings.length > 0) {
       const itemMap = new Map(sellItems.map((it) => [it.id, it]));
@@ -3794,33 +3818,47 @@ export default function PortalPage() {
                 </p>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button
-                  className={`mo-btn mo-btn-primary${ordersLoading ? " is-loading" : ""}`}
-                  onClick={handlePlaceAllOrders}
-                  disabled={
-                    ordersLoading ||
-                    ordersPlaced ||
-                    items.filter((i) => i.disposition === "sell").length === 0 ||
-                    selectedDates.length === 0 ||
-                    !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
-                  }
-                  title={
-                    selectedDates.length === 0 ||
-                    !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
-                      ? "Select at least one pickup date and time window in Section 2 first"
-                      : undefined
-                  }
-                >
-                  {ordersLoading ? "Listing..." : ordersPlaced ? "✓ Listed" : "Post All Listings"}
-                </button>
-                {(selectedDates.length === 0 ||
-                  !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))) &&
-                  !ordersPlaced && (
-                  <span style={{ fontSize: 12, color: "#b45309", alignSelf: "center" }}>
-                    Select pickup dates &amp; time in Section 2 to enable posting
-                  </span>
-                )}
-                {ordersPlaced && (
+                {(() => {
+                  const publishedIds = new Set(
+                    listings.filter((l) => l.status === "published").map((l) => l.item_id)
+                  );
+                  const unlistedSellItems = items.filter(
+                    (i) => i.disposition === "sell" && !publishedIds.has(i.id)
+                  );
+                  const hasUnlisted = unlistedSellItems.length > 0;
+                  const datesValid =
+                    selectedDates.length > 0 &&
+                    selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()));
+                  const btnLabel = ordersLoading
+                    ? "Listing..."
+                    : !hasUnlisted && listings.length > 0
+                    ? "✓ All Listed"
+                    : listings.length > 0 && hasUnlisted
+                    ? `Post ${unlistedSellItems.length} New ${unlistedSellItems.length === 1 ? "Listing" : "Listings"}`
+                    : "Post All Listings";
+                  return (
+                    <>
+                      <button
+                        className={`mo-btn mo-btn-primary${ordersLoading ? " is-loading" : ""}`}
+                        onClick={() => void handlePlaceAllOrders()}
+                        disabled={ordersLoading || !hasUnlisted || !datesValid}
+                        title={
+                          !datesValid
+                            ? "Select at least one pickup date and time window in Section 2 first"
+                            : undefined
+                        }
+                      >
+                        {btnLabel}
+                      </button>
+                      {!datesValid && hasUnlisted && (
+                        <span style={{ fontSize: 12, color: "#b45309", alignSelf: "center" }}>
+                          Select pickup dates &amp; time in Section 2 to enable posting
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
+                {(ordersPlaced || listings.length > 0) && (
                   <button
                     type="button"
                     className="mo-btn mo-btn-secondary"
@@ -4053,6 +4091,21 @@ export default function PortalPage() {
                         >
                           View Listing
                         </button>
+                        {!posted && (
+                          <button
+                            type="button"
+                            className="mo-btn mo-btn-primary"
+                            style={{ padding: "6px 12px", fontSize: 12 }}
+                            disabled={
+                              ordersLoading ||
+                              selectedDates.length === 0 ||
+                              !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
+                            }
+                            onClick={() => void handlePlaceAllOrders([item.id])}
+                          >
+                            {ordersLoading ? "Listing..." : "Post Listing"}
+                          </button>
+                        )}
                         {posted && (
                           <button
                             type="button"
