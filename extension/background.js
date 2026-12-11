@@ -173,6 +173,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     chrome.storage.local.set({
       movingon_last_batch_count: listings.length,
       movingon_last_batch_at: batchTs,
+      movingon_ai_seller_context: {
+        listings: listings.map((l) => ({
+          title: l.title,
+          price: l.price,
+          condition: l.condition || "good",
+          description: l.description || "",
+        })),
+        selectedDates: Array.isArray(msg.selectedDates) ? msg.selectedDates : [],
+        dateTimes: msg.dateTimes && typeof msg.dateTimes === "object" ? msg.dateTimes : {},
+        propertyAddress: typeof msg.propertyAddress === "string" ? msg.propertyAddress : "",
+        updatedAt: batchTs,
+      },
     });
     jobQueue = listings;
     startNextJob();
@@ -355,6 +367,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       })
       .then((results) => {
         sendResponse(results?.[0]?.result || { ok: false });
+      })
+      .catch((err) => {
+        sendResponse({ ok: false, error: String(err) });
+      });
+    return true;
+  }
+
+  if (msg?.type === "GENERATE_AI_SELLER_REPLY") {
+    const payload = msg.payload || {};
+    fetch("https://movingon-nine.vercel.app/api/marketplace-reply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.pickupConfirmed && movingOnTabId !== null) {
+          chrome.tabs
+            .sendMessage(movingOnTabId, {
+              type: "BUYER_MESSAGE_SYNC",
+              itemName: payload.itemName || "Marketplace Item",
+              buyerMessage: payload.buyerMessage || "",
+              confirmedDate: data.confirmedDate || null,
+            })
+            .catch(() => {});
+        }
+        sendResponse({ ok: true, data });
       })
       .catch((err) => {
         sendResponse({ ok: false, error: String(err) });

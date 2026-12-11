@@ -56,6 +56,9 @@ window.addEventListener("message", (event) => {
         type: "START_AUTO_POST_BATCH",
         listings: event.data.listings,
         autoSubmit: Boolean(event.data.autoSubmit),
+        selectedDates: Array.isArray(event.data.selectedDates) ? event.data.selectedDates : [],
+        dateTimes: event.data.dateTimes && typeof event.data.dateTimes === "object" ? event.data.dateTimes : {},
+        propertyAddress: typeof event.data.propertyAddress === "string" ? event.data.propertyAddress : "",
       },
       (response) => {
         window.postMessage(

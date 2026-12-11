@@ -10,6 +10,7 @@
     "http://localhost:3000/*",
     "http://localhost:3001/*",
     "https://www.facebook.com/*",
+    "https://www.messenger.com/*",
     "https://*.craigslist.org/*",
     "https://offerup.com/*",
     "https://www.mercari.com/*",
@@ -44,6 +45,15 @@
       ],
       "js": ["bridge.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.facebook.com/messages/*",
+        "https://www.facebook.com/marketplace/inbox*",
+        "https://www.messenger.com/*"
+      ],
+      "js": ["messenger_responder.js"],
+      "run_at": "document_idle"
     }
   ]
 }

@@ -2325,6 +2325,9 @@ export default function PortalPage() {
           {
             type: "MOVINGON_POST_LISTINGS",
             autoSubmit: true,
+            selectedDates,
+            dateTimes,
+            propertyAddress: property?.address || "",
             listings: postedListings.map((l) => ({
               platform: l.platform,
               title: l.title,
