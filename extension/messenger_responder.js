@@ -104,7 +104,8 @@
     if (
       /^(view listing|view buyer|mark as sold|mark as pending|rate buyer|more options|buyer is asking about|you listed this|end-to-end encrypted|messages and calls are secured|create a plan|suggested replies|beware of common scams|watch out for fake emails|to help identify and reduce scams|learn more|message sent)/i.test(
         txt
-      )
+      ) ||
+      /·\s*buyer$/i.test(txt)
     ) {
       return true;
     }
@@ -136,19 +137,48 @@
     return false;
   }
 
-  function extractConversation(composer, savedSentTexts) {
-    const main =
-      (composer && composer.closest('div[role="dialog"]')) ||
-      (composer && composer.closest('div[role="main"]')) ||
+  // Walk up the DOM from the composer to find the exact chat container
+  // (works identically for Facebook mini chat popups, Marketplace Inbox, and full-page Messenger)
+  function findChatContainer(composer) {
+    if (!composer) {
+      return document.querySelector('div[role="main"]') || document.body;
+    }
+    const cRect = composer.getBoundingClientRect();
+    let cur = composer.parentElement;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const r = cur.getBoundingClientRect();
+      if (r.height >= 260 && r.width >= 260) {
+        const hasMsgAbove = Array.from(cur.querySelectorAll('div[dir="auto"]')).some(
+          (el) => {
+            if (!isVisible(el)) return false;
+            if (el.closest('[role="textbox"]')) return false;
+            const er = el.getBoundingClientRect();
+            return er.bottom < cRect.top - 4 && er.top >= r.top + 30;
+          }
+        );
+        if (hasMsgAbove) {
+          return cur;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    return (
+      composer.closest('div[role="dialog"]') ||
+      composer.closest('div[role="main"]') ||
       document.querySelector('div[role="main"]') ||
-      document.body;
+      document.body
+    );
+  }
+
+  function extractConversation(composer, savedSentTexts) {
+    const main = findChatContainer(composer);
 
     const composerTop = composer
       ? composer.getBoundingClientRect().top
       : window.innerHeight;
 
     const mainRect = main.getBoundingClientRect();
-    if (mainRect.width < 100) return { messages: [], latestIncoming: null };
+    if (mainRect.width < 100) return { messages: [], latestIncoming: null, containerText: "" };
 
     const rawNodes = Array.from(main.querySelectorAll('div[dir="auto"]'));
     const seenTexts = new Set();
@@ -165,8 +195,8 @@
 
       const r = el.getBoundingClientRect();
       if (r.bottom > composerTop - 4) continue;
-      if (r.top < mainRect.top + 60) continue;
-      if (r.width > mainRect.width * 0.82) continue;
+      if (r.top < mainRect.top + 50) continue;
+      if (r.width > mainRect.width * 0.85) continue;
 
       const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
       if (isNoiseText(txt)) continue;
@@ -186,9 +216,7 @@
       } else if (distFromRight < distFromLeft) {
         role = "seller";
       } else {
-        // Buyer bubbles sit close to the left edge (next to buyer avatar)
-        if (distFromLeft > mainRect.width * 0.25) {
-          // Centered notice/card -> ignore
+        if (distFromLeft > mainRect.width * 0.32) {
           continue;
         }
         role = "buyer";
@@ -202,17 +230,20 @@
     }
 
     messages.sort((a, b) => a.top - b.top);
-    if (messages.length === 0) return { messages: [], latestIncoming: null };
+    const containerText = (main.textContent || "").toLowerCase();
+    if (messages.length === 0) return { messages: [], latestIncoming: null, containerText };
 
     const lastMsg = messages[messages.length - 1];
     if (lastMsg.role !== "buyer") {
-      return { messages, latestIncoming: null };
+      return { messages, latestIncoming: null, containerText };
     }
 
-    const threadKey = `${window.location.pathname}::${lastMsg.text}`;
+    const headerSig = containerText.slice(0, 80).replace(/\s+/g, " ").trim();
+    const threadKey = `${window.location.pathname}::${headerSig}::${lastMsg.text}`;
     return {
       messages,
       latestIncoming: { text: lastMsg.text, threadKey },
+      containerText,
     };
   }
 
@@ -319,58 +350,56 @@
       return false;
     }
 
-    const composerRect = composer.getBoundingClientRect();
-    const allButtons = Array.from(
-      document.querySelectorAll('div[role="button"], button, span[role="button"]')
-    ).filter((el) => {
-      if (!isVisible(el)) return false;
-      const r = el.getBoundingClientRect();
-      // Must be on the same horizontal row as the composer and to its right
-      return Math.abs(r.top - composerRect.top) < 60 && r.left >= composerRect.right - 25;
-    });
-
-    const sendBtn =
-      allButtons.find((el) => {
-        const label = (el.getAttribute("aria-label") || "").toLowerCase();
-        return (
-          (label.includes("press enter to send") || label.includes("send")) &&
-          !label.includes("like") &&
-          !label.includes("voice") &&
-          !label.includes("sticker") &&
-          !label.includes("audio")
-        );
-      }) || allButtons[allButtons.length - 1];
-
-    if (sendBtn) {
-      log("Clicking Send button:", sendBtn.getAttribute("aria-label") || "rightmost-composer-btn");
-      const r = sendBtn.getBoundingClientRect();
-      const cx = Math.round(r.left + r.width / 2);
-      const cy = Math.round(r.top + r.height / 2);
-      const mOpts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0 };
-      sendBtn.dispatchEvent(new PointerEvent("pointerdown", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 1 }));
-      sendBtn.dispatchEvent(new MouseEvent("mousedown", { ...mOpts, buttons: 1 }));
-      sendBtn.dispatchEvent(new PointerEvent("pointerup", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 0 }));
-      sendBtn.dispatchEvent(new MouseEvent("mouseup", { ...mOpts, buttons: 0 }));
-      sendBtn.click();
-      await sleep(400);
+    // Primary: use MAIN-world React/pointer click via background.js so Facebook always sends
+    try {
+      await new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: "CLICK_MESSENGER_SEND" }, resolve);
+      });
+      await sleep(450);
+    } catch {
+      // fallback below
     }
 
-    // If composer still has text, press Enter as fallback
+    // Fallback: isolated-world Send button click + Enter if composer still has text
     if ((composer.textContent || "").trim().length > 0) {
-      log("Composer still has text, pressing Enter fallback");
-      composer.focus();
-      const enterOpts = {
-        key: "Enter",
-        code: "Enter",
-        keyCode: 13,
-        which: 13,
-        bubbles: true,
-        cancelable: true,
-      };
-      composer.dispatchEvent(new KeyboardEvent("keydown", enterOpts));
-      composer.dispatchEvent(new KeyboardEvent("keypress", enterOpts));
-      composer.dispatchEvent(new KeyboardEvent("keyup", enterOpts));
-      await sleep(400);
+      const composerRect = composer.getBoundingClientRect();
+      const allButtons = Array.from(
+        document.querySelectorAll('div[role="button"], button, span[role="button"]')
+      ).filter((el) => {
+        if (!isVisible(el)) return false;
+        const r = el.getBoundingClientRect();
+        return Math.abs(r.top - composerRect.top) < 60 && r.left >= composerRect.right - 25;
+      });
+      const sendBtn =
+        allButtons.find((el) => {
+          const label = (el.getAttribute("aria-label") || "").toLowerCase();
+          return (
+            (label.includes("press enter to send") || label.includes("send")) &&
+            !label.includes("like") &&
+            !label.includes("voice") &&
+            !label.includes("sticker") &&
+            !label.includes("audio")
+          );
+        }) || allButtons[allButtons.length - 1];
+
+      if (sendBtn) {
+        sendBtn.click();
+        await sleep(350);
+      }
+      if ((composer.textContent || "").trim().length > 0) {
+        composer.focus();
+        const enterOpts = {
+          key: "Enter",
+          code: "Enter",
+          keyCode: 13,
+          which: 13,
+          bubbles: true,
+          cancelable: true,
+        };
+        composer.dispatchEvent(new KeyboardEvent("keydown", enterOpts));
+        composer.dispatchEvent(new KeyboardEvent("keyup", enterOpts));
+        await sleep(400);
+      }
     }
 
     const cleared = (composer.textContent || "").trim().length === 0;
@@ -410,7 +439,7 @@
     const composer = findComposer();
     if (!composer) return;
 
-    const { messages, latestIncoming } = extractConversation(
+    const { messages, latestIncoming, containerText } = extractConversation(
       composer,
       savedSentTexts
     );
@@ -428,9 +457,9 @@
     }
 
     const ctx = storage?.movingon_ai_seller_context || {};
-    const pageText = (
-      document.querySelector('div[role="main"]')?.textContent || ""
-    ).toLowerCase();
+    const pageText =
+      containerText ||
+      (document.querySelector('div[role="main"]')?.textContent || "").toLowerCase();
     const listings = Array.isArray(ctx?.listings) ? ctx.listings : [];
     const matchedListing =
       listings.find((l) => l.title && pageText.includes(l.title.toLowerCase())) ||

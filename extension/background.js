@@ -89,6 +89,30 @@ function clearWatchdog() {
 // Keep a periodic 1-minute alarm to ping open Facebook Messages / Marketplace Inbox tabs
 chrome.alarms.create("movingon_inbox_poll", { periodInMinutes: 1 });
 
+// Re-inject bridge.js into already-open MovingOn tabs whenever the extension reloads
+// so Post All Listings and Unlist All Posts never disconnect after a reload
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.tabs.query(
+    {
+      url: [
+        "https://movingon-nine.vercel.app/*",
+        "https://*.vercel.app/*",
+        "http://localhost:3000/*",
+        "http://localhost:3001/*",
+      ],
+    },
+    (tabs) => {
+      for (const tab of tabs || []) {
+        if (tab.id) {
+          chrome.scripting
+            .executeScript({ target: { tabId: tab.id }, files: ["bridge.js"] })
+            .catch(() => {});
+        }
+      }
+    }
+  );
+});
+
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm?.name === "movingon_inbox_poll") {
     chrome.storage.local.get("movingon_ai_seller_enabled", (res) => {
@@ -576,6 +600,92 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch((err) => {
         sendResponse({ ok: false, error: String(err) });
       });
+    return true;
+  }
+
+  if (msg?.type === "CLICK_MESSENGER_SEND") {
+    const tabId = sender?.tab?.id;
+    if (!tabId) {
+      sendResponse({ ok: false });
+      return true;
+    }
+    chrome.scripting
+      .executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: () => {
+          const isVis = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          };
+          const boxes = Array.from(
+            document.querySelectorAll(
+              'div[role="textbox"][contenteditable="true"], div[data-lexical-editor="true"][contenteditable="true"]'
+            )
+          ).filter((el) => {
+            if (!isVis(el)) return false;
+            const aria = (el.getAttribute("aria-label") || "").toLowerCase();
+            return !aria.includes("search");
+          });
+          const composer = boxes[boxes.length - 1];
+          if (!composer) return { ok: false, reason: "no-composer" };
+
+          const cRect = composer.getBoundingClientRect();
+          const rowBtns = Array.from(
+            document.querySelectorAll('div[role="button"], button, span[role="button"]')
+          ).filter((el) => {
+            if (!isVis(el)) return false;
+            const r = el.getBoundingClientRect();
+            return Math.abs(r.top - cRect.top) < 60 && r.left >= cRect.right - 25;
+          });
+
+          const sendBtn =
+            rowBtns.find((el) => {
+              const lbl = (el.getAttribute("aria-label") || "").toLowerCase();
+              return (
+                (lbl.includes("press enter to send") || lbl.includes("send")) &&
+                !lbl.includes("like") &&
+                !lbl.includes("voice") &&
+                !lbl.includes("sticker") &&
+                !lbl.includes("audio")
+              );
+            }) || rowBtns[rowBtns.length - 1];
+
+          if (sendBtn) {
+            // Invoke React onClick/onPress in MAIN world if present
+            let cur = sendBtn;
+            for (let i = 0; i < 4 && cur; i++) {
+              const pk = Object.keys(cur).find((k) => k.startsWith("__reactProps$"));
+              if (pk && cur[pk]) {
+                if (typeof cur[pk].onClick === "function") {
+                  try { cur[pk].onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: cur, target: cur }); } catch {}
+                }
+                if (typeof cur[pk].onPress === "function") {
+                  try { cur[pk].onPress({ preventDefault() {}, stopPropagation() {}, currentTarget: cur, target: cur }); } catch {}
+                }
+              }
+              cur = cur.parentElement;
+            }
+            const r = sendBtn.getBoundingClientRect();
+            const mOpts = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+            sendBtn.dispatchEvent(new PointerEvent("pointerdown", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 1 }));
+            sendBtn.dispatchEvent(new MouseEvent("mousedown", { ...mOpts, buttons: 1 }));
+            sendBtn.dispatchEvent(new PointerEvent("pointerup", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 0 }));
+            sendBtn.dispatchEvent(new MouseEvent("mouseup", { ...mOpts, buttons: 0 }));
+            sendBtn.click();
+            return { ok: true, method: "button" };
+          }
+
+          composer.focus();
+          const enterOpts = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true };
+          composer.dispatchEvent(new KeyboardEvent("keydown", enterOpts));
+          composer.dispatchEvent(new KeyboardEvent("keyup", enterOpts));
+          return { ok: true, method: "enter" };
+        },
+      })
+      .then((results) => sendResponse(results?.[0]?.result || { ok: false }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
 
