@@ -6,6 +6,21 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-10 (Late) - Full End-to-End Post All / Unlist All, Live AI Seller Messenger Responder & Step 3 Polish
+* **Accomplished**:
+  * **Chrome Extension End-to-End Automation (`extension/manifest.json`, `extension/background.js`, `extension/autofill.js`, `extension/unlist.js`, `extension/bridge.js`, `extension/messenger_responder.js`, `extension/icons/*`)**:
+    * Solved Facebook Marketplace `Condition` (`Used - Like New` / `Used - Good` / `Used - Fair`) and `Delete listing` confirmation clicks by invoking Facebook's React `__reactProps$` / `__reactFiber$` handlers in `world: "MAIN"`, plus category suggestion-pill fallback and full multi-step delete modal traversal (`Delete` → `Prefer not to answer` → `Confirm`).
+    * Added `"unlimitedStorage"` and `"alarms"` permissions in `manifest.json`, persisted both `Post All` (`movingon_post_state`) and `Unlist All` (`movingon_unlist_state`) queues in `chrome.storage.local`, and used unique cache-busted job URLs (`?mo_job=...`, `?mo_unlist=...`) so MV3 worker sleep never drops items 4+.
+    * Prevented duplicate listings during slow studio-photo uploads by clicking `Publish` strictly once with a 12s upload wait and `(platform, item_id)` deduplication.
+    * Built continuous `unlistAll` mode (deletes every active Marketplace listing until zero remain), automatic post-publish/post-unlist return to the MovingOn tab (`returnToMovingOnTab`), and `safeSendMessage` guards in `bridge.js` against invalidated contexts.
+    * Built live Facebook Messenger / Marketplace Inbox **AI Seller auto-responder** (`extension/messenger_responder.js` + `GENERATE_AI_SELLER_REPLY` in `background.js`) using `/api/marketplace-reply` and synced pickup schedules.
+    * Matched extension PNG icons (`16/48/128px`) to the web app's sage-green favicon (`web/app/apple-icon.png`) and synced all extension updates to `Desktop\MovingOn-Auto-Poster` and `Downloads\MovingOn-Auto-Poster`.
+  * **Portal Step 3 & AI Identification (`web/app/portal/page.tsx`, `web/app/api/identify/route.ts`, `app/services/vision.py`)**:
+    * Fixed local junk removal `Book Pickup` to trigger native `tel:` phone call popups; aligned all 4 Reference List PDF buttons to identical 2-line layouts; fixed calendar pickup date/time initialization so `Post All Listings` enables immediately; upgraded calendar to disable past dates and navigate up to 3 months out; hid unnecessary `Next: Orders →` button on Step 3.
+    * Added prominent **MovingOn Auto-Poster Chrome Extension** download card, single unified **Email & Text Pickup Alerts** permission banner (covering Marketplace, Junk Pickup, and Harborlight Donations), **Price & Title Check** disclosure for collectibles & high-ticket appliances, inline price editing on Page 3, individual item **Unlist** buttons, DB/UI clearing when items are unlisted, and renamed `"Harbor Light"` → `"Harborlight"`.
+    * Locked Page 3 titles to preserve accurate Page 2 item names, ensured all sell items finish studio photo prep before posting, and upgraded `/api/identify` & `vision.py` to cross-reference visual/industrial brand signatures (e.g., Apple iPhone Pro, Coors Banquet, Roku) and avoid assuming phone cases.
+* **Commits**: `e632031`..`5cc4afb` (pushed to `main`, deployed on Vercel & Render).
+
 ## 2026-12-10 - Quantity Stacking, Sticky Dispositions, Brand-Honest AI, Photo PDFs & Extension Handshake
 * **Accomplished**:
   * **Backend `quantity` Persistence**: Added `quantity` (`Integer`, default `1`) to `InventoryItem` (`app/models.py`), created Alembic migration `0014_inventory_quantity.py`, and wired `quantity` through `app/routers/inventory.py` and `web/lib/api.ts`.
