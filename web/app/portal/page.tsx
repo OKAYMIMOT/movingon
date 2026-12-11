@@ -3575,11 +3575,27 @@ export default function PortalPage() {
                     style={{ color: "#b91c1c" }}
                     onClick={() => {
                       const titlesToUnlist = listings.map((l) => l.title).filter(Boolean);
+                      const unlistedItemIds = new Set(listings.map((l) => l.item_id));
                       if (typeof window !== "undefined" && titlesToUnlist.length > 0) {
                         window.postMessage(
                           { type: "MOVINGON_UNLIST_LISTINGS", titles: titlesToUnlist },
                           "*"
                         );
+                      }
+                      unlistedItemIds.forEach((id) => deletedIdsRef.current.add(id));
+                      setItems((prev) => {
+                        const next = prev.filter((it) => !unlistedItemIds.has(it.id));
+                        itemsRef.current = next;
+                        return next;
+                      });
+                      if (tokenRef.current && propertyRef.current) {
+                        const tok = tokenRef.current;
+                        const pid = propertyRef.current.id;
+                        unlistedItemIds.forEach((id) => {
+                          if (id < 1000000000) {
+                            void deleteInventoryItem(tok, pid, id).catch(() => {});
+                          }
+                        });
                       }
                       setOrdersPlaced(false);
                       setListings([]);
@@ -3797,6 +3813,15 @@ export default function PortalPage() {
                                   { type: "MOVINGON_UNLIST_LISTINGS", titles: [titleToUnlist] },
                                   "*"
                                 );
+                              }
+                              deletedIdsRef.current.add(item.id);
+                              setItems((prev) => {
+                                const next = prev.filter((it) => it.id !== item.id);
+                                itemsRef.current = next;
+                                return next;
+                              });
+                              if (tokenRef.current && propertyRef.current && item.id < 1000000000) {
+                                void deleteInventoryItem(tokenRef.current, propertyRef.current.id, item.id).catch(() => {});
                               }
                               setListings((prev) => {
                                 const next = prev.filter((l) => l.item_id !== item.id);
