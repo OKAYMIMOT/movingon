@@ -54,72 +54,21 @@ export default function PortalPage() {
 
   function goToStep(nextStep: Step) {
     setStep((prev) => {
-      if (typeof window !== "undefined") {
-        try {
-          window.localStorage.setItem("movingon_portal_step", nextStep);
-        } catch {
-          // ignore storage errors
-        }
-        if (prev !== nextStep) {
-          window.history.pushState({ moStep: nextStep }, "");
-        }
+      if (prev !== nextStep && typeof window !== "undefined") {
+        window.history.pushState({ moStep: nextStep }, "");
       }
       return nextStep;
     });
   }
 
-  // Helper to read/write cached item thumbnails so photos never vanish on Page 2/3 after listing or refresh
-  function readCachedItemImages(): Record<number, string> {
-    if (typeof window === "undefined") return {};
-    try {
-      const raw = window.localStorage.getItem("movingon_item_images");
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-      return {};
-    }
-  }
-
-  function saveCachedItemImages(list: Array<{ id: number; image_url?: string }>) {
-    if (typeof window === "undefined") return;
-    try {
-      const existing = readCachedItemImages();
-      let changed = false;
-      for (const it of list) {
-        if (it.image_url && existing[it.id] !== it.image_url) {
-          existing[it.id] = it.image_url;
-          changed = true;
-        }
-      }
-      if (!changed) return;
-      const entries = Object.entries(existing);
-      // Keep most recent 40 item thumbnails to stay well within localStorage quota
-      const trimmed = Object.fromEntries(entries.slice(-40));
-      window.localStorage.setItem("movingon_item_images", JSON.stringify(trimmed));
-    } catch {
-      // ignore quota errors
-    }
-  }
-
   // Browser Back button navigates to previous portal step instead of jumping out to Get Started
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const savedStep = window.localStorage.getItem("movingon_portal_step") as Step | null;
-    const initialStep: Step =
-      savedStep === "camera" || savedStep === "review" || savedStep === "schedule"
-        ? savedStep
-        : "camera";
-    window.history.replaceState({ moStep: initialStep }, "");
+    window.history.replaceState({ moStep: "camera" }, "");
     const onPopState = (e: PopStateEvent) => {
       const target = e.state?.moStep as Step | undefined;
       if (target === "camera" || target === "review" || target === "schedule") {
         setStep(target);
-        try {
-          window.localStorage.setItem("movingon_portal_step", target);
-        } catch {
-          // ignore
-        }
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -188,11 +137,10 @@ export default function PortalPage() {
                 delete localDispositionRef.current[r.id];
               }
               const useLocal = Boolean(localDispositionRef.current[r.id]);
-              const cachedImages = readCachedItemImages();
               return {
                 ...r,
                 disposition: useLocal ? localDispositionRef.current[r.id].value : remoteDisp,
-                image_url: r.image_url || prevById.get(r.id)?.image_url || cachedImages[r.id],
+                image_url: r.image_url || prevById.get(r.id)?.image_url,
               };
             });
           const localPending = prev.filter(
@@ -274,9 +222,6 @@ export default function PortalPage() {
 
   useEffect(() => {
     itemsRef.current = items;
-    if (items.length > 0) {
-      saveCachedItemImages(items);
-    }
   }, [items]);
 
   // Listings, dates & junk removal state
@@ -432,174 +377,6 @@ export default function PortalPage() {
   const [polishedListings, setPolishedListings] = useState<
     Record<number, { title: string; description: string }>
   >({});
-  const sessionRestoredRef = useRef(false);
-
-  // Restore full session (auth token, current page/step, pickup dates, posted status, polished copy, and cached photos) on browser refresh
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const savedToken = window.localStorage.getItem("movingon_auth_token");
-        const savedDemo = window.localStorage.getItem("movingon_demo_mode") === "true";
-        const savedEmail = window.localStorage.getItem("movingon_user_email") || "";
-        const savedPhone = window.localStorage.getItem("movingon_user_phone") || "";
-        const savedStep = window.localStorage.getItem("movingon_portal_step") as Step | null;
-        const savedDatesRaw = window.localStorage.getItem("movingon_selected_dates");
-        const savedDateTimesRaw = window.localStorage.getItem("movingon_date_times");
-        const savedOrdersPlaced = window.localStorage.getItem("movingon_orders_placed") === "true";
-        const savedPolishedRaw = window.localStorage.getItem("movingon_polished_listings");
-
-        if (savedEmail) setEmail(savedEmail);
-        if (savedPhone) setPhone(savedPhone);
-        if (savedDatesRaw) {
-          const parsedDates = JSON.parse(savedDatesRaw);
-          if (Array.isArray(parsedDates)) {
-            setSelectedDates(parsedDates.filter((d): d is string => typeof d === "string"));
-          }
-        }
-        if (savedDateTimesRaw) {
-          const parsedTimes = JSON.parse(savedDateTimesRaw);
-          if (parsedTimes && typeof parsedTimes === "object") {
-            setDateTimes(parsedTimes);
-          }
-        }
-        if (savedPolishedRaw) {
-          const parsedPolished = JSON.parse(savedPolishedRaw);
-          if (parsedPolished && typeof parsedPolished === "object") {
-            setPolishedListings(parsedPolished);
-          }
-        }
-        if (savedOrdersPlaced) {
-          setOrdersPlaced(true);
-        }
-
-        const restoredStep: Step =
-          savedStep === "camera" || savedStep === "review" || savedStep === "schedule"
-            ? savedStep
-            : "camera";
-
-        if (savedDemo && savedToken === "demo-token") {
-          setDemoMode(true);
-          setToken("demo-token");
-          setProperty({
-            id: 1,
-            name: "1420 Oakwood Ave, Portland, OR",
-            address: "1420 Oakwood Ave, Portland, OR",
-            owner_id: 1,
-            status: "active",
-          });
-          setProviders([
-            { id: 1, name: "Metro Junk & Estate Haulers", service_type: "junk_removal", contact_email: "dispatch@metrohaul.example" },
-            { id: 2, name: "ClearHome Eco Removal", service_type: "junk_removal", contact_email: "schedule@clearhome.example" },
-          ]);
-          const savedDemoItemsRaw = window.localStorage.getItem("movingon_demo_items");
-          if (savedDemoItemsRaw) {
-            const parsedDemoItems = JSON.parse(savedDemoItemsRaw);
-            if (Array.isArray(parsedDemoItems)) {
-              const cachedImages = readCachedItemImages();
-              const hydratedDemo = parsedDemoItems.map((it) => ({
-                ...it,
-                image_url: it.image_url || cachedImages[it.id],
-              }));
-              setItems(hydratedDemo);
-              itemsRef.current = hydratedDemo;
-            }
-          }
-          setShowCameraModal(restoredStep === "camera");
-          setStep(restoredStep);
-          return;
-        }
-
-        if (savedToken) {
-          setToken(savedToken);
-          setShowCameraModal(restoredStep === "camera");
-          setStep(restoredStep);
-          try {
-            const props = await listProperties(savedToken);
-            if (cancelled) return;
-            const activeProp = props[0] ?? null;
-            setProperty(activeProp);
-            if (activeProp) {
-              const [roomsRaw, existingItems, existingListings, provs] = await Promise.all([
-                listRooms(savedToken, activeProp.id),
-                listItems(savedToken, activeProp.id),
-                listListings(savedToken, activeProp.id),
-                listProviders(savedToken),
-              ]);
-              if (cancelled) return;
-              let rooms = roomsRaw;
-              if (rooms.length === 0) {
-                const defaultRoom = await createRoom(savedToken, activeProp.id, "Home Walkthrough");
-                rooms = [defaultRoom];
-              }
-              roomIdRef.current = rooms[0]?.id ?? null;
-              const cachedImages = readCachedItemImages();
-              if (existingItems.length > 0) {
-                const normalized = existingItems.map((it) => ({
-                  ...it,
-                  disposition:
-                    it.disposition === "sell" ||
-                    it.disposition === "keep" ||
-                    it.disposition === "remove" ||
-                    it.disposition === "donate"
-                      ? it.disposition
-                      : "keep",
-                  image_url: it.image_url || cachedImages[it.id],
-                }));
-                setItems(normalized);
-                itemsRef.current = normalized;
-              }
-              setListings(existingListings);
-              if (existingListings.length > 0) {
-                setOrdersPlaced(true);
-              }
-              setProviders(
-                provs.length > 0
-                  ? provs
-                  : [
-                      { id: 1, name: "1-800-GOT-JUNK? Local Crew", service_type: "junk_removal", contact_email: "dispatch@1800gotjunk.local" },
-                      { id: 2, name: "Junk King — Local Hauling", service_type: "junk_removal", contact_email: "schedule@junkking.local" },
-                      { id: 3, name: "College Hunks Hauling Junk", service_type: "junk_removal", contact_email: "pickup@collegehunks.local" },
-                    ]
-              );
-            }
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : "";
-            // Only log out if the token is actually expired/unauthorized
-            if (msg.includes("401") || msg.toLowerCase().includes("unauthorized") || msg.toLowerCase().includes("invalid token")) {
-              window.localStorage.removeItem("movingon_auth_token");
-              setToken(null);
-            }
-          }
-        }
-      } catch {
-        // ignore storage errors
-      } finally {
-        sessionRestoredRef.current = true;
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Persist pickup dates, time windows, posted status, and polished listings across refreshes
-  useEffect(() => {
-    if (typeof window === "undefined" || !sessionRestoredRef.current) return;
-    try {
-      window.localStorage.setItem("movingon_selected_dates", JSON.stringify(selectedDates));
-      window.localStorage.setItem("movingon_date_times", JSON.stringify(dateTimes));
-      window.localStorage.setItem("movingon_orders_placed", String(ordersPlaced));
-      window.localStorage.setItem("movingon_polished_listings", JSON.stringify(polishedListings));
-      if (demoMode) {
-        const slimDemo = items.map(({ image_url: _img, ...rest }) => rest);
-        window.localStorage.setItem("movingon_demo_items", JSON.stringify(slimDemo));
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, [selectedDates, dateTimes, ordersPlaced, polishedListings, demoMode, items]);
   const [polishingListingId, setPolishingListingId] = useState<number | null>(
     null
   );
@@ -2358,13 +2135,6 @@ export default function PortalPage() {
       }
       const res = await login(email, password);
       setToken(res.access_token);
-      try {
-        window.localStorage.setItem("movingon_auth_token", res.access_token);
-        window.localStorage.setItem("movingon_demo_mode", "false");
-        window.localStorage.setItem("movingon_user_email", email);
-      } catch {
-        // ignore storage errors
-      }
 
       let props = await listProperties(res.access_token);
       if (isRegister && address.trim()) {
@@ -2387,26 +2157,18 @@ export default function PortalPage() {
           rooms = [defaultRoom];
         }
         roomIdRef.current = rooms[0]?.id ?? null;
-        const cachedImages = readCachedItemImages();
         if (existingItems.length > 0) {
           const normalized = existingItems.map((it) => ({
             ...it,
             disposition:
-              it.disposition === "sell" ||
-              it.disposition === "keep" ||
-              it.disposition === "remove" ||
-              it.disposition === "donate"
+              it.disposition === "sell" || it.disposition === "keep" || it.disposition === "remove"
                 ? it.disposition
                 : "keep",
-            image_url: it.image_url || cachedImages[it.id],
           }));
           setItems(normalized);
           itemsRef.current = normalized;
         }
         setListings(existingListings);
-        if (existingListings.length > 0) {
-          setOrdersPlaced(true);
-        }
         setProviders(
           provs.length > 0
             ? provs
@@ -2430,12 +2192,6 @@ export default function PortalPage() {
     setError(null);
     setDemoMode(true);
     setToken("demo-token");
-    try {
-      window.localStorage.setItem("movingon_auth_token", "demo-token");
-      window.localStorage.setItem("movingon_demo_mode", "true");
-    } catch {
-      // ignore storage errors
-    }
     setProperty({
       id: 1,
       name: address.trim() || "1420 Oakwood Ave, Portland, OR",
@@ -2471,31 +2227,21 @@ export default function PortalPage() {
     }
   }
 
-  async function handlePlaceAllOrders(onlyItemIds?: number[]) {
+  async function handlePlaceAllOrders() {
     if (ordersLoading) return;
-    if (selectedDates.length === 0) {
+    if (
+      selectedDates.length === 0 ||
+      !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
+    ) {
       setError(
-        "Please select at least one available pickup date in Section 2 before posting your listings."
+        "Please select at least one available pickup date and time window in Section 2 before posting your listings."
       );
       return;
     }
-    // Ensure every selected date has a time window (default 9am-5pm if blank)
-    const effectiveDateTimes: Record<string, string> = { ...dateTimes };
-    for (const d of selectedDates) {
-      if (!(effectiveDateTimes[d] || "").trim()) {
-        effectiveDateTimes[d] = "9am–5pm";
-      }
-    }
-    const publishedIds = new Set(
-      listings.filter((l) => l.status === "published").map((l) => l.item_id)
-    );
-    const sellItems = Array.isArray(onlyItemIds) && onlyItemIds.length > 0
-      ? items.filter((it) => it.disposition === "sell" && onlyItemIds.includes(it.id))
-      : items.filter((it) => it.disposition === "sell" && !publishedIds.has(it.id));
-    if (sellItems.length === 0) return;
     setError(null);
     setOrdersLoading(true);
     try {
+    const sellItems = items.filter((it) => it.disposition === "sell");
     // Ensure every sell item has completed studio photo enhancement & copy before posting
     for (const it of sellItems) {
       if (autoPrepStatus[it.id] !== "ready") {
@@ -2505,7 +2251,7 @@ export default function PortalPage() {
     }
     if (demoMode) {
       const generated: MarketplaceListing[] = sellItems.map((it, i) => ({
-        id: Date.now() + i,
+        id: i + 1,
         property_id: property?.id ?? 1,
         item_id: it.id,
         platform: i % 2 === 0 ? "Facebook Marketplace" : "eBay",
@@ -2516,16 +2262,7 @@ export default function PortalPage() {
         external_id: null,
         external_url: null,
       }));
-      setListings((prev) => {
-        const merged = [...prev, ...generated];
-        const seen = new Set<string>();
-        return merged.filter((l) => {
-          const k = `${l.platform}::${l.item_id}`;
-          if (seen.has(k)) return false;
-          seen.add(k);
-          return true;
-        });
-      });
+      setListings(generated);
       setOrdersPlaced(true);
       schedulePostedPhotoCleanup(sellItems.map((i) => i.id));
       return;
@@ -2540,9 +2277,9 @@ export default function PortalPage() {
     for (const it of sellItems) {
       const polished = polishedListings[it.id];
       const title = polished?.title || it.name;
-      const price = roundToNearest5(it.estimated_value ?? 100);
       const description =
-        polished?.description || `${it.name} in ${it.condition} condition. ${price}$ firm, door pickup.`;
+        polished?.description || `${it.name} (${it.condition}) — Part of an estate sale.`;
+      const price = roundToNearest5(it.estimated_value ?? 100);
       for (const platform of platforms) {
         try {
           const draft = await createListing(token, property.id, it.id, {
@@ -2578,16 +2315,7 @@ export default function PortalPage() {
       seenPostKeys.add(k);
       return true;
     });
-    setListings((prev) => {
-      const merged = [...prev, ...uniquePostedListings];
-      const seen = new Set<string>();
-      return merged.filter((l) => {
-        const k = `${l.platform}::${l.item_id}`;
-        if (seen.has(k)) return false;
-        seen.add(k);
-        return true;
-      });
-    });
+    setListings(uniquePostedListings);
     // Trigger MovingOn Chrome Extension and WAIT for ack before marking as published
     if (typeof window !== "undefined" && uniquePostedListings.length > 0) {
       const itemMap = new Map(sellItems.map((it) => [it.id, it]));
@@ -2606,7 +2334,7 @@ export default function PortalPage() {
             type: "MOVINGON_POST_LISTINGS",
             autoSubmit: true,
             selectedDates,
-            dateTimes: effectiveDateTimes,
+            dateTimes,
             propertyAddress: property?.address || "",
             listings: uniquePostedListings.map((l) => ({
               platform: l.platform,
@@ -3409,11 +3137,6 @@ export default function PortalPage() {
       {step === "review" && (
         <main className="mo-main">
           <div className="mo-panel">
-            {error && (
-              <div className="mo-error" style={{ marginBottom: 12 }}>
-                {error}
-              </div>
-            )}
             <div className="mo-panel-head">
               <div>
                 <h2 className="mo-h2">Review Detected Items</h2>
@@ -3819,11 +3542,6 @@ export default function PortalPage() {
           </div>
 
           <div className="mo-panel">
-            {error && (
-              <div className="mo-error" style={{ marginBottom: 12 }}>
-                {error}
-              </div>
-            )}
             <div className="mo-panel-head">
               <div>
                 <h2 className="mo-h2">1. Place Marketplace Orders</h2>
@@ -3832,47 +3550,33 @@ export default function PortalPage() {
                 </p>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {(() => {
-                  const publishedIds = new Set(
-                    listings.filter((l) => l.status === "published").map((l) => l.item_id)
-                  );
-                  const unlistedSellItems = items.filter(
-                    (i) => i.disposition === "sell" && !publishedIds.has(i.id)
-                  );
-                  const hasUnlisted = unlistedSellItems.length > 0;
-                  const datesValid =
-                    selectedDates.length > 0 &&
-                    selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()));
-                  const btnLabel = ordersLoading
-                    ? "Listing..."
-                    : !hasUnlisted && listings.length > 0
-                    ? "✓ All Listed"
-                    : listings.length > 0 && hasUnlisted
-                    ? `Post ${unlistedSellItems.length} New ${unlistedSellItems.length === 1 ? "Listing" : "Listings"}`
-                    : "Post All Listings";
-                  return (
-                    <>
-                      <button
-                        className={`mo-btn mo-btn-primary${ordersLoading ? " is-loading" : ""}`}
-                        onClick={() => void handlePlaceAllOrders()}
-                        disabled={ordersLoading || !hasUnlisted}
-                        title={
-                          !datesValid
-                            ? "Select at least one pickup date in Section 2 first"
-                            : undefined
-                        }
-                      >
-                        {btnLabel}
-                      </button>
-                      {!datesValid && hasUnlisted && (
-                        <span style={{ fontSize: 12, color: "#b45309", alignSelf: "center" }}>
-                          Select pickup dates &amp; time in Section 2 to enable posting
-                        </span>
-                      )}
-                    </>
-                  );
-                })()}
-                {(ordersPlaced || listings.length > 0) && (
+                <button
+                  className={`mo-btn mo-btn-primary${ordersLoading ? " is-loading" : ""}`}
+                  onClick={handlePlaceAllOrders}
+                  disabled={
+                    ordersLoading ||
+                    ordersPlaced ||
+                    items.filter((i) => i.disposition === "sell").length === 0 ||
+                    selectedDates.length === 0 ||
+                    !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
+                  }
+                  title={
+                    selectedDates.length === 0 ||
+                    !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
+                      ? "Select at least one pickup date and time window in Section 2 first"
+                      : undefined
+                  }
+                >
+                  {ordersLoading ? "Listing..." : ordersPlaced ? "✓ Listed" : "Post All Listings"}
+                </button>
+                {(selectedDates.length === 0 ||
+                  !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))) &&
+                  !ordersPlaced && (
+                  <span style={{ fontSize: 12, color: "#b45309", alignSelf: "center" }}>
+                    Select pickup dates &amp; time in Section 2 to enable posting
+                  </span>
+                )}
+                {ordersPlaced && (
                   <button
                     type="button"
                     className="mo-btn mo-btn-secondary"
@@ -4105,17 +3809,6 @@ export default function PortalPage() {
                         >
                           View Listing
                         </button>
-                        {!posted && (
-                          <button
-                            type="button"
-                            className="mo-btn mo-btn-primary"
-                            style={{ padding: "6px 12px", fontSize: 12 }}
-                            disabled={ordersLoading}
-                            onClick={() => void handlePlaceAllOrders([item.id])}
-                          >
-                            {ordersLoading ? "Listing..." : "Post Listing"}
-                          </button>
-                        )}
                         {posted && (
                           <button
                             type="button"
@@ -4568,11 +4261,6 @@ export default function PortalPage() {
           )}
 
           <div className="mo-panel">
-            {error && (
-              <div className="mo-error" style={{ marginBottom: 12 }}>
-                {error}
-              </div>
-            )}
             <div className="mo-panel-head">
               <div>
                 <h2 className="mo-h2">4. AI Marketplace Auto-Responder (Test Example)</h2>
