@@ -3730,9 +3730,38 @@ export default function PortalPage() {
                               <span className="mo-tag" style={{ flexShrink: 0 }}>×{item.quantity}</span>
                             )}
                           </div>
-                          <div className="mo-muted" style={{ marginTop: 4, color: "#111111", fontWeight: 600 }}>
-                            Fair Avg Price: {fairPrice}$
-                            {posted ? ` · Posted on ${posted.platform}` : ""}
+                          <div
+                            className="mo-muted"
+                            style={{
+                              marginTop: 4,
+                              color: "#111111",
+                              fontWeight: 600,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 4,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <span>Fair Avg Price: $</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={item.estimated_value ?? 0}
+                              aria-label={`Edit price for ${item.name}`}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => handleUpdateItemPrice(item.id, e.target.value)}
+                              style={{
+                                width: 72,
+                                padding: "2px 6px",
+                                border: "1px solid #d4d4d4",
+                                borderRadius: 6,
+                                fontSize: 13,
+                                fontWeight: 700,
+                                color: "#111111",
+                                background: "#fafaf9",
+                              }}
+                            />
+                            {posted ? <span>· Posted on {posted.platform}</span> : null}
                           </div>
                         </div>
                       </div>

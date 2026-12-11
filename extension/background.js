@@ -402,6 +402,99 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "CLICK_FB_DELETE_CONFIRM") {
+    const tabId = sender?.tab?.id;
+    if (!tabId) {
+      sendResponse({ ok: false });
+      return true;
+    }
+    chrome.scripting
+      .executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: () => {
+          const isVis = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          };
+          const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(isVis);
+          const dlg =
+            dialogs.find((d) => (d.textContent || "").toLowerCase().includes("delete")) ||
+            dialogs[dialogs.length - 1];
+          if (!dlg) return { ok: false, reason: "no_dialog" };
+
+          const btns = Array.from(dlg.querySelectorAll('div[role="button"], button')).filter(isVis);
+          const delBtn = btns.find((b) => {
+            const txt = (b.textContent || "").trim().toLowerCase();
+            const aria = (b.getAttribute("aria-label") || "").trim().toLowerCase();
+            return txt === "delete" || aria === "delete";
+          });
+          if (!delBtn) return { ok: false, reason: "no_delete_btn" };
+
+          const makeEv = (node, type) => ({
+            type,
+            target: node,
+            currentTarget: node,
+            isTrusted: true,
+            button: 0,
+            buttons: 1,
+            preventDefault() {},
+            stopPropagation() {},
+            persist() {},
+            nativeEvent: { isTrusted: true, target: node, button: 0 },
+          });
+
+          // 1. Direct React props / Fiber invocation
+          let invoked = false;
+          let cur = delBtn;
+          for (let d = 0; d < 6 && cur && cur !== dlg; d++) {
+            const propsKey = Object.keys(cur).find((k) => k.startsWith("__reactProps$"));
+            if (propsKey && cur[propsKey]) {
+              const p = cur[propsKey];
+              if (typeof p.onClick === "function") {
+                try { p.onClick(makeEv(cur, "click")); invoked = true; break; } catch {}
+              }
+              if (typeof p.onPress === "function") {
+                try { p.onPress(makeEv(cur, "press")); invoked = true; break; } catch {}
+              }
+            }
+            cur = cur.parentElement;
+          }
+          if (!invoked) {
+            const fiberKey = Object.keys(delBtn).find((k) => k.startsWith("__reactFiber$"));
+            let fiber = fiberKey ? delBtn[fiberKey] : null;
+            for (let f = 0; f < 12 && fiber; f++) {
+              const mp = fiber.memoizedProps;
+              if (mp?.onPress) {
+                try { mp.onPress(makeEv(delBtn, "press")); invoked = true; break; } catch {}
+              }
+              if (mp?.onClick) {
+                try { mp.onClick(makeEv(delBtn, "click")); invoked = true; break; } catch {}
+              }
+              fiber = fiber.return;
+            }
+          }
+
+          // 2. MAIN-world pointer + mouse + native click
+          const rect = delBtn.getBoundingClientRect();
+          const cx = Math.round(rect.left + rect.width / 2);
+          const cy = Math.round(rect.top + rect.height / 2);
+          const mOpts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0 };
+          delBtn.dispatchEvent(new PointerEvent("pointerdown", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 1 }));
+          delBtn.dispatchEvent(new MouseEvent("mousedown", { ...mOpts, buttons: 1 }));
+          delBtn.dispatchEvent(new PointerEvent("pointerup", { ...mOpts, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 0 }));
+          delBtn.dispatchEvent(new MouseEvent("mouseup", { ...mOpts, buttons: 0 }));
+          delBtn.click();
+
+          return { ok: true, invoked };
+        },
+      })
+      .then((res) => sendResponse(res?.[0]?.result || { ok: false }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
   if (msg?.type === "UNLIST_COMPLETE") {
     unlistTitles = [];
     returnToMovingOnTab();

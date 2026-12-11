@@ -151,21 +151,34 @@
           null;
       }
 
-      const searchRoot = confirmDialog || document;
-      const clickedDelete = await waitAndClickMenuOrButton(["delete", "confirm", "yes"], 3500, searchRoot);
-      if (clickedDelete) {
-        // Wait for the confirmation dialog to close before moving to the next item
+      // Click the blue "Delete" confirmation button in MAIN world (bypasses FB React isolated-world block)
+      let dialogClosed = false;
+      for (let retry = 0; retry < 3 && !dialogClosed; retry++) {
+        await new Promise((resolve) => {
+          chrome.runtime.sendMessage({ type: "CLICK_FB_DELETE_CONFIRM" }, resolve);
+        });
+        await sleep(300);
+        const searchRoot = confirmDialog || document;
+        clickMenuOrButton(["delete", "confirm", "yes"], searchRoot);
+
+        // Wait up to 2.5s for the confirmation dialog to actually close
         const closeStart = Date.now();
-        while (Date.now() - closeStart < 4000) {
+        while (Date.now() - closeStart < 2500) {
           const stillOpen = Array.from(document.querySelectorAll('[role="dialog"]')).some(
             (d) => isVisible(d) && (d.textContent || "").toLowerCase().includes("delete")
           );
-          if (!stillOpen) break;
+          if (!stillOpen) {
+            dialogClosed = true;
+            break;
+          }
           await sleep(200);
         }
+      }
+
+      if (dialogClosed) {
         removedCount += 1;
         showPill(`MovingOn: Deleted ${removedCount}/${titles.length}...`);
-        await sleep(800);
+        await sleep(900);
       }
     }
   }
