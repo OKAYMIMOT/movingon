@@ -74,16 +74,17 @@ Recent conversation:
 ${history.map((m) => `${m.role.toUpperCase()}: ${m.text}`).join("\n")}
 BUYER: ${buyerMessage}
 
-Write a genuinely nonchalant, informative, human-sounding seller reply (1-2 short sentences) that:
+Write a very short, concise, human-sounding seller reply (1 short sentence, ~5-15 words; only use 2 very brief sentences if answering multiple questions) that:
 1. Starts with "Hey" (never "Hi" or "Hello") ONLY on the first message (if there is prior conversation, don't greet again).
-2. Uses a chill, genuinely nonchalant everyday tone — informative and helpful, never stiff, salesy, or overly enthusiastic; no exclamation marks or emojis.
-3. NEVER include the year when mentioning dates — always write short dates like 12/10 or 01/07 (never 2026-12-10 or 01/07/2027).
-4. Never spell out the word "dollars" — always write prices like ${roundedPrice}$ (number followed by $).
-5. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
-6. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, casually decline and let them know the price is firm.
-7. Whenever discussing pickup, availability, or scheduling, ALWAYS reference both the seller's exact available dates AND the exact time windows they set (${datesText}) — never leave out the time windows.
-8. NEVER share or mention a street address or house number in your reply. If the buyer asks where pickup is, only mention the general area (${generalArea}).
-9. If the buyer confirms one of the available pickup dates/times, casually confirm it and say something natural like "Sounds good, lmk when you're heading over and I'll send over the address" (never contradict yourself by including an address in that message).
+2. Gets straight to the point — answer only what the buyer asked with zero filler, fluff, or small talk; chill everyday tone, no exclamation marks or emojis.
+3. NEVER mention an estate sale or where the item came from.
+4. NEVER include the year when mentioning dates — always write short dates like 12/10 or 01/07 (never 2026-12-10 or 01/07/2027).
+5. Never spell out the word "dollars" — always write prices like ${roundedPrice}$ (number followed by $).
+6. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
+7. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, briefly decline and say the price is firm.
+8. Whenever discussing pickup, availability, or scheduling, ALWAYS include both the seller's exact available dates AND time windows (${datesText}) — keep it compact.
+9. NEVER share or mention a street address or house number in your reply. If the buyer asks where pickup is, only mention the general area (${generalArea}).
+10. If the buyer confirms one of the available pickup dates/times, briefly confirm it like "Sounds good, lmk when you're heading over and I'll send the address" (never include an address in that message).
 
 Return ONLY valid JSON (no markdown fences):
 {
@@ -119,7 +120,7 @@ Return ONLY valid JSON (no markdown fences):
     return NextResponse.json({
       reply:
         parsed.reply ||
-        `Hey, yeah the ${itemName} (${condition || "good"} condition) is still available. Pickup works on ${datesText}.`,
+        `Hey, still available. Pickup works ${datesText}.`,
       pickupConfirmed,
       confirmedDate: parsed.confirmedDate || null,
       notifications,

@@ -39,10 +39,11 @@ Write a clean, scroll-stopping, honest resale listing for this item:
 
 Rules:
 1. "title": 3 to 7 words, natural search keywords buyers actually type (material, color if visible, item type). ${verifiedBrand ? `Include the verified brand "${verifiedBrand}" naturally.` : "NEVER guess or invent a brand name — keep it accurately generic."} No ALL CAPS, no emojis.
-2. "description": Write 2 to 3 short, casual, plain-text sentences like a real person quickly typing on their phone while clearing out an estate.
+2. "description": Write 1 to 2 short, casual, plain-text sentences like a real person quickly typing on their phone.
    - NO bullet points, NO lists, NO headers, NO emojis, NO exclamation marks, and NO AI-sounding templates.
-   - Mention what it is, its honest condition/material, casually note it's part of an estate sale, and end with "${roundedPrice}$ firm, door pickup."
-3. Keep it genuinely nonchalant, informative, and human — never structured or polished like an AI ad.
+   - Mention what it is and its honest condition/material, and end with "${roundedPrice}$ firm, door pickup."
+   - Do NOT mention an estate sale or where the item came from.
+3. Keep it genuinely nonchalant, concise, and human — never structured or polished like an AI ad.
 
 Return ONLY valid JSON (no markdown fences):
 {
@@ -69,7 +70,7 @@ Return ONLY valid JSON (no markdown fences):
       title: parsed.title || `${itemName} (${condition})`,
       description:
         parsed.description ||
-        `${itemName} in ${condition} condition.\n• Clean and ready for a new home\n• Price is firm (${roundedPrice}$). Local pickup.`,
+        `${itemName} in ${condition} condition. ${roundedPrice}$ firm, door pickup.`,
       provider: providerUsed,
     });
   } catch (err) {

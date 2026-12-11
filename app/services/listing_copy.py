@@ -22,7 +22,7 @@ def draft_listing_copy(
     ]
     if brand or model_number:
         desc_lines.append(f"Brand/Model: {' '.join(p for p in [brand, model_number] if p)}.")
-    desc_lines.append("Local pickup available. Proceeds support an estate transition.")
+    desc_lines.append("Local pickup available.")
 
     return {
         "title": title,
