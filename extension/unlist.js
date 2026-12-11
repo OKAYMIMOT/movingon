@@ -1,14 +1,17 @@
 (async function runMovingOnUnlist() {
-  if (window.__movingonUnlistRunning) return;
-  window.__movingonUnlistRunning = true;
-
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const response = await new Promise((resolve) => {
     chrome.runtime.sendMessage({ type: "GET_UNLIST_JOB" }, resolve);
   });
-  const titles = response?.titles || [];
-  if (!Array.isArray(titles) || titles.length === 0) return;
+  const targetTitle = response?.title;
+  const index = response?.index || 1;
+  const total = response?.total || 1;
+  const jobKey = response?.key || targetTitle;
+  if (!targetTitle) return;
+
+  if (window.__movingonUnlistKey === jobKey) return;
+  window.__movingonUnlistKey = jobKey;
 
   function showPill(text, isDone = false) {
     let pill = document.getElementById("movingon-autoposter-pill");
@@ -116,32 +119,19 @@
     return null;
   }
 
-  showPill(`MovingOn: Loading your listings to unlist ${titles.length} post${titles.length > 1 ? "s" : ""}...`);
+  showPill(`[${index}/${total}] Unlisting "${targetTitle}"...`);
 
   // Wait up to 10s for Facebook's Selling page listings to finish rendering
+  let titleEl = null;
   const loadStart = Date.now();
-  while (Date.now() - loadStart < 10000) {
-    const hasMoreBtn = Array.from(
-      document.querySelectorAll('div[aria-label*="More" i], button[aria-label*="More" i], div[aria-label*="actions" i]')
-    ).some(isVisible);
-    const hasAnyMatch = titles.some((t) => Boolean(findListingTitleEl(t)));
-    if (hasAnyMatch || (hasMoreBtn && Date.now() - loadStart > 2200)) break;
-    await sleep(400);
+  while (Date.now() - loadStart < 10000 && !titleEl) {
+    titleEl = findListingTitleEl(targetTitle);
+    if (!titleEl) await sleep(400);
   }
 
-  let removedCount = 0;
-  for (const targetTitle of titles) {
-    // Poll up to 4s for the next listing card to be present after FB re-renders the list
-    let titleEl = null;
-    const findStart = Date.now();
-    while (Date.now() - findStart < 4000 && !titleEl) {
-      titleEl = findListingTitleEl(targetTitle);
-      if (!titleEl) await sleep(300);
-    }
-    if (!titleEl) continue;
-
+  if (titleEl) {
     titleEl.scrollIntoView({ block: "center" });
-    await sleep(350);
+    await sleep(300);
 
     // Walk up to the listing card and click its "..." more options button
     let container = titleEl.parentElement;
@@ -154,75 +144,62 @@
       moreBtn = null;
       container = container.parentElement;
     }
-    if (!moreBtn) continue;
 
-    moreBtn.scrollIntoView({ block: "center" });
-    await sleep(250);
-    fullClick(moreBtn);
-    let clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
-    if (!clickedDeleteMenu) {
-      // Retry clicking "..." once more in case FB closed/ignored the first click
+    if (moreBtn) {
+      moreBtn.scrollIntoView({ block: "center" });
+      await sleep(250);
       fullClick(moreBtn);
-      clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
-    }
-    if (clickedDeleteMenu) {
-      const clickInMain = (targets) =>
-        new Promise((resolve) => {
-          chrome.runtime.sendMessage({ type: "CLICK_FB_DELETE_CONFIRM", targets }, resolve);
-        });
-
-      const hasActiveDeleteModal = () =>
-        Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => {
-          if (!isVisible(d)) return false;
-          const t = (d.textContent || "").toLowerCase();
-          return (
-            t.includes("are you sure") ||
-            t.includes("prefer not to answer") ||
-            t.includes("rather not answer") ||
-            t.includes("why are you") ||
-            t.includes("did you sell") ||
-            (t.includes("cancel") && t.includes("delete"))
-          );
-        });
-
-      // Wait briefly for the first confirmation dialog to appear
-      const waitStart = Date.now();
-      while (Date.now() - waitStart < 3000 && !hasActiveDeleteModal()) {
-        await sleep(150);
+      let clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
+      if (!clickedDeleteMenu) {
+        fullClick(moreBtn);
+        clickedDeleteMenu = await waitAndClickMenuOrButton(["delete listing", "delete"], 2500);
       }
+      if (clickedDeleteMenu) {
+        const clickInMain = (targets) =>
+          new Promise((resolve) => {
+            chrome.runtime.sendMessage({ type: "CLICK_FB_DELETE_CONFIRM", targets }, resolve);
+          });
 
-      // Drive through ALL deletion popups (Confirm Delete -> Reason "Prefer not to answer" -> Confirm/Next/Delete)
-      const flowStart = Date.now();
-      while (Date.now() - flowStart < 12000) {
-        if (!hasActiveDeleteModal()) {
-          // Double-check after 500ms in case step 2 modal is transitioning in
-          await sleep(500);
-          if (!hasActiveDeleteModal()) break;
+        const hasActiveDeleteModal = () =>
+          Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => {
+            if (!isVisible(d)) return false;
+            const t = (d.textContent || "").toLowerCase();
+            return (
+              t.includes("are you sure") ||
+              t.includes("prefer not to answer") ||
+              t.includes("rather not answer") ||
+              t.includes("why are you") ||
+              t.includes("did you sell") ||
+              (t.includes("cancel") && t.includes("delete"))
+            );
+          });
+
+        const waitStart = Date.now();
+        while (Date.now() - waitStart < 3000 && !hasActiveDeleteModal()) {
+          await sleep(150);
         }
 
-        // If FB asks for a reason ("Why are you deleting..." / "Did you sell..."), click "Prefer not to answer" first
-        await clickInMain(["prefer not to answer", "i'd rather not answer", "rather not answer"]);
-        await sleep(250);
-
-        // Click the primary confirmation button ("Delete", "Confirm", "Next", "Submit", "Done")
-        await clickInMain(["delete", "confirm", "next", "submit", "done"]);
-        await sleep(600);
+        // Drive through ALL deletion popups (Delete -> Prefer not to answer -> Confirm/Next/Delete)
+        const flowStart = Date.now();
+        while (Date.now() - flowStart < 12000) {
+          if (!hasActiveDeleteModal()) {
+            await sleep(500);
+            if (!hasActiveDeleteModal()) break;
+          }
+          await clickInMain(["prefer not to answer", "i'd rather not answer", "rather not answer"]);
+          await sleep(250);
+          await clickInMain(["delete", "confirm", "next", "submit", "done"]);
+          await sleep(600);
+        }
       }
-
-      removedCount += 1;
-      showPill(`MovingOn: Deleted ${removedCount}/${titles.length}...`);
-      // Wait for Facebook to remove the deleted card and re-render remaining listings
-      await sleep(1600);
     }
   }
 
   showPill(
-    removedCount > 0
-      ? `✓ Unlisted ${removedCount} Facebook Marketplace post${removedCount > 1 ? "s" : ""}`
-      : "MovingOn: No matching active Facebook posts found",
+    index < total
+      ? `[${index}/${total}] ✓ Unlisted! Next...`
+      : `[${index}/${total}] ✓ All ${total} unlisted!`,
     true
   );
-  setTimeout(() => {
-    chrome.runtime.sendMessage({ type: "UNLIST_COMPLETE" });
-  }, 800);
+  chrome.runtime.sendMessage({ type: "UNLIST_ITEM_DONE" });
 })();
