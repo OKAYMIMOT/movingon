@@ -48,8 +48,8 @@
     },
     {
       "matches": [
-        "https://www.facebook.com/*",
-        "https://www.messenger.com/*"
+        "https://*.facebook.com/*",
+        "https://*.messenger.com/*"
       ],
       "js": ["messenger_responder.js"],
       "run_at": "document_idle"

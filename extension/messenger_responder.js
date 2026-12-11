@@ -23,9 +23,14 @@
     const host = window.location.hostname;
     const path = window.location.pathname;
     if (host.includes("messenger.com")) return true;
-    return (
-      path.startsWith("/messages") ||
-      path.startsWith("/marketplace/inbox")
+    if (path.startsWith("/messages") || path.startsWith("/marketplace/inbox")) {
+      return true;
+    }
+    // Also activate if a Facebook Messenger chat box is open on any facebook.com page
+    return Boolean(
+      document.querySelector(
+        'div[role="textbox"][contenteditable="true"][aria-label*="Message" i]'
+      )
     );
   }
 
