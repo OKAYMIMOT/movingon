@@ -1,3 +1,6 @@
+import json
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
@@ -219,3 +222,44 @@ def list_rooms(
     _require_property_member(db, property_id, current_user.id)
     stmt = select(Room).where(Room.property_id == property_id)
     return list(db.scalars(stmt).all())
+
+
+class PortalStatePayload(BaseModel):
+    state: dict[str, Any] = {}
+    updated_at: int = 0
+
+
+@router.get("/{property_id}/portal-state", response_model=PortalStatePayload)
+def get_portal_state(
+    property_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    prop, _ = _require_property_member(db, property_id, current_user.id)
+    if not prop.portal_state:
+        return PortalStatePayload(state={}, updated_at=0)
+    try:
+        parsed = json.loads(prop.portal_state)
+        if isinstance(parsed, dict):
+            return PortalStatePayload(
+                state=parsed.get("state") if isinstance(parsed.get("state"), dict) else {},
+                updated_at=int(parsed.get("updated_at") or 0),
+            )
+    except Exception:
+        pass
+    return PortalStatePayload(state={}, updated_at=0)
+
+
+@router.put("/{property_id}/portal-state", response_model=PortalStatePayload)
+def save_portal_state(
+    property_id: int,
+    payload: PortalStatePayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    prop, _ = _require_property_member(db, property_id, current_user.id)
+    prop.portal_state = json.dumps(
+        {"state": payload.state, "updated_at": payload.updated_at}
+    )
+    db.commit()
+    return payload

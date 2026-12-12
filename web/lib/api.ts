@@ -451,3 +451,41 @@ export function createItemPhotoUpload(
     token
   );
 }
+
+export interface PortalSyncState {
+  selectedDates?: string[];
+  dateTimes?: Record<string, string>;
+  polishedListings?: Record<number, { title: string; description: string }>;
+  connectedMarketplaces?: string[];
+  autoDonateDays?: 0 | 7 | 14;
+  phone?: string;
+}
+
+export interface PortalStateResponse {
+  state: PortalSyncState;
+  updated_at: number;
+}
+
+export function getPortalState(token: string, propertyId: number) {
+  return apiFetch<PortalStateResponse>(
+    `/properties/${propertyId}/portal-state`,
+    {},
+    token
+  );
+}
+
+export function savePortalState(
+  token: string,
+  propertyId: number,
+  state: PortalSyncState,
+  updatedAt: number
+) {
+  return apiFetch<PortalStateResponse>(
+    `/properties/${propertyId}/portal-state`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ state, updated_at: updatedAt }),
+    },
+    token
+  );
+}

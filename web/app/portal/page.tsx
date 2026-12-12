@@ -12,6 +12,7 @@ import {
   createProperty,
   createRoom,
   deleteInventoryItem,
+  getPortalState,
   listItems,
   listListings,
   listProperties,
@@ -20,6 +21,7 @@ import {
   login,
   publishListing,
   register,
+  savePortalState,
   createBooking,
   updateInventoryItem,
 } from "../../lib/api";
@@ -207,6 +209,8 @@ export default function PortalPage() {
   const propertyRef = useRef<Property | null>(null);
   const uploadingTempIdsRef = useRef<Set<number>>(new Set());
   const ensureContextPromiseRef = useRef<Promise<{ prop: Property; roomId: number } | null> | null>(null);
+  const portalStateUpdatedAtRef = useRef<number>(0);
+  const applyingRemoteStateRef = useRef<boolean>(false);
   useEffect(() => {
     tokenRef.current = token;
   }, [token]);
@@ -401,8 +405,102 @@ export default function PortalPage() {
           void pushPendingItemToCloud(pending);
         }
 
-        const remote = await listItems(token, ctx.prop.id);
+        const [remote, remoteListings, remotePortal] = await Promise.all([
+          listItems(token, ctx.prop.id),
+          listListings(token, ctx.prop.id).catch(() => null),
+          getPortalState(token, ctx.prop.id).catch(() => null),
+        ]);
         if (cancelled) return;
+
+        // Sync calendar dates, time windows, polished listings, connected marketplaces, auto-donate days, and phone
+        if (
+          remotePortal &&
+          remotePortal.updated_at > portalStateUpdatedAtRef.current &&
+          remotePortal.state
+        ) {
+          portalStateUpdatedAtRef.current = remotePortal.updated_at;
+          applyingRemoteStateRef.current = true;
+          const st = remotePortal.state;
+          if (Array.isArray(st.selectedDates)) {
+            setSelectedDates(st.selectedDates);
+            try {
+              window.localStorage.setItem("movingon_selected_dates", JSON.stringify(st.selectedDates));
+            } catch {}
+          }
+          if (st.dateTimes && typeof st.dateTimes === "object") {
+            setDateTimes(st.dateTimes);
+            try {
+              window.localStorage.setItem("movingon_date_times", JSON.stringify(st.dateTimes));
+            } catch {}
+          }
+          if (st.polishedListings && typeof st.polishedListings === "object") {
+            setPolishedListings(st.polishedListings);
+            try {
+              window.localStorage.setItem("movingon_polished_listings", JSON.stringify(st.polishedListings));
+            } catch {}
+          }
+          if (Array.isArray(st.connectedMarketplaces)) {
+            setConnectedMarketplaces(st.connectedMarketplaces);
+            try {
+              window.localStorage.setItem(
+                "movingon_connected_marketplaces",
+                JSON.stringify(st.connectedMarketplaces)
+              );
+            } catch {}
+          }
+          if (st.autoDonateDays === 0 || st.autoDonateDays === 7 || st.autoDonateDays === 14) {
+            setAutoDonateDays(st.autoDonateDays);
+            try {
+              window.localStorage.setItem("movingon_auto_donate_days", String(st.autoDonateDays));
+            } catch {}
+          }
+          if (typeof st.phone === "string" && st.phone.trim()) {
+            setPhone(st.phone);
+            try {
+              window.localStorage.setItem("movingon_user_phone", st.phone);
+            } catch {}
+          }
+          window.setTimeout(() => {
+            applyingRemoteStateRef.current = false;
+          }, 0);
+        }
+
+        // Sync published listings across devices
+        if (Array.isArray(remoteListings)) {
+          const filteredListings = remoteListings.filter(
+            (l) => !deletedIdsRef.current.has(l.item_id)
+          );
+          if (filteredListings.length > 0) {
+            setListings((prev) => {
+              const combined = [...filteredListings, ...prev].filter(
+                (l) => !deletedIdsRef.current.has(l.item_id)
+              );
+              const seen = new Set<string>();
+              const deduped = combined.filter((l) => {
+                const k = `${l.platform}::${l.item_id}`;
+                if (seen.has(k)) return false;
+                seen.add(k);
+                return true;
+              });
+              if (
+                deduped.length === prev.length &&
+                deduped.every(
+                  (d, idx) =>
+                    prev[idx] &&
+                    prev[idx].id === d.id &&
+                    prev[idx].item_id === d.item_id &&
+                    prev[idx].status === d.status
+                )
+              ) {
+                return prev;
+              }
+              saveListingsToStorage(deduped);
+              return deduped;
+            });
+            setOrdersPlaced(true);
+          }
+        }
+
         const filteredRemote = remote.filter((it) => !deletedIdsRef.current.has(it.id));
         const remoteById = new Map(filteredRemote.map((it) => [it.id, it]));
 
@@ -886,7 +984,7 @@ export default function PortalPage() {
     };
   }, []);
 
-  // Persist pickup dates, time windows, and polished listings across refreshes
+  // Persist pickup dates, time windows, polished listings, marketplaces, auto-donate, and phone locally + to cloud Postgres
   useEffect(() => {
     if (typeof window === "undefined" || !sessionRestoredRef.current) return;
     try {
@@ -896,7 +994,29 @@ export default function PortalPage() {
     } catch {
       // ignore storage errors
     }
-  }, [selectedDates, dateTimes, polishedListings]);
+    if (applyingRemoteStateRef.current) return;
+    const activeTok = tokenRef.current;
+    const activeProp = propertyRef.current;
+    if (!activeTok || !activeProp || demoMode) return;
+    const ts = Date.now();
+    portalStateUpdatedAtRef.current = ts;
+    const timer = window.setTimeout(() => {
+      void savePortalState(
+        activeTok,
+        activeProp.id,
+        {
+          selectedDates,
+          dateTimes,
+          polishedListings,
+          connectedMarketplaces,
+          autoDonateDays,
+          phone,
+        },
+        ts
+      ).catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [selectedDates, dateTimes, polishedListings, connectedMarketplaces, autoDonateDays, phone, demoMode]);
   const [polishingListingId, setPolishingListingId] = useState<number | null>(
     null
   );
