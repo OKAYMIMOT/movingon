@@ -20,7 +20,11 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
     * Updated pickup confirmation phrasing to `"Sounds good, let me know when you are ready to head over and I will send the address."`
   * **Mobile UI Cleanup (`web/app/portal/page.tsx`)**:
     * Hidden the **MovingOn Auto-Poster Chrome Extension** card on mobile viewports (`< 720px`) via `.mo-desktop-only` while keeping it visible on desktop.
-* **Commits**: `ca425ac`..`1fed3cb` (pushed to `main`, deployed on Vercel & Render).
+  * **Live Unlist / Unlist All Cross-Device Sync (`web/app/portal/page.tsx`)**:
+    * Made `remoteListings` from Postgres the source of truth in the 2.5s sync poller so clicking **Unlist** or **Unlist All Posts** on desktop immediately clears those listings and resets `ordersPlaced` on mobile.
+  * **PRD Persona & Story (`docs/PRD_PERSONA.md`, `docs/PRD_PERSONA_STORY.md`)**:
+    * Created the MovingOn PRD Persona (**Sarah Jenkins**) and end-to-end 3-act PRD Persona Story.
+* **Commits**: `ca425ac`..`e8fb7eb` (pushed to `main`, deployed on Vercel & Render).
 * **Verified**: `npx tsc --noEmit` (0 errors), `pytest tests/test_auth.py tests/test_properties.py tests/test_inventory.py` (all passed), live phone-to-desktop sync verified working for photos, calendar dates, times, titles, and prices.
 
 ## 2026-12-11 - Live AI Seller Perfection, Full Batch Publishing Fix, Photo Retention & Page 3 Refresh Persistence
