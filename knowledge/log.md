@@ -6,6 +6,23 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-12 - Full Real-Time Cross-Device Sync, 30-Day Auth Sessions, AI Seller Address Rules & Mobile Cleanup
+* **Accomplished**:
+  * **Phone-to-Desktop Live Sync & 30-Day JWT Fix (`app/config.py`, `web/lib/api.ts`, `web/app/portal/page.tsx`)**:
+    * Extended `jwt_expire_minutes` from `60` (1 hour) to `43200` (30 days) in `app/config.py` and prefixed `401` errors in `web/lib/api.ts` so expired sessions are immediately detected instead of silently failing cloud sync.
+    * Added `ensurePropertyAndRoom()`, `movingon_active_room_id` caching, and `pushPendingItemToCloud()` with automatic retry and in-flight deduplication in the 2.5s sync loop + `focus`/`visibilitychange` listeners so phone camera scans always mirror live to desktop.
+  * **Full Portal State Cross-Device Sync (`migrations/versions/0015_property_portal_state.py`, `app/models.py`, `app/routers/properties.py`, `web/lib/api.ts`, `web/app/portal/page.tsx`)**:
+    * Added `portal_state` (`Text`) column on `properties` (Alembic migration `0015_property_portal_state`) and `GET`/`PUT /properties/{property_id}/portal-state` endpoints with **server-assigned monotonic versioning** (`prev_version + 1`) to eliminate device clock skew.
+    * Synced calendar availability dates (`selectedDates`), time window dropdowns (`dateHourRanges` & `dateTimes`), published listings, AI-polished listing copy (`polishedListings`), connected marketplaces, auto-donate days, and seller phone live every 2.5s across devices.
+    * Wired debounced (`350ms`) `updateInventoryItem` persistence into `handleUpdateItemName` and `handleUpdateItemPrice` (with in-progress local edit protection) so item titles and prices sync live between phone and desktop.
+  * **AI Seller Address & Pickup Phrasing (`web/app/api/marketplace-reply/route.ts`)**:
+    * Updated AI Seller to share only the town (`generalArea`) before a buyer is serious/committed, and share the full pickup address once the buyer is committed and asks for the meet-up location/address or says they are ready to head over.
+    * Updated pickup confirmation phrasing to `"Sounds good, let me know when you are ready to head over and I will send the address."`
+  * **Mobile UI Cleanup (`web/app/portal/page.tsx`)**:
+    * Hidden the **MovingOn Auto-Poster Chrome Extension** card on mobile viewports (`< 720px`) via `.mo-desktop-only` while keeping it visible on desktop.
+* **Commits**: `ca425ac`..`1fed3cb` (pushed to `main`, deployed on Vercel & Render).
+* **Verified**: `npx tsc --noEmit` (0 errors), `pytest tests/test_auth.py tests/test_properties.py tests/test_inventory.py` (all passed), live phone-to-desktop sync verified working for photos, calendar dates, times, titles, and prices.
+
 ## 2026-12-11 - Live AI Seller Perfection, Full Batch Publishing Fix, Photo Retention & Page 3 Refresh Persistence
 * **Accomplished**:
   * **AI Seller & Product Description Refinement (`web/app/api/marketplace-reply/route.ts`, `web/app/api/marketplace-listing/route.ts`, `app/services/listing_copy.py`)**:
