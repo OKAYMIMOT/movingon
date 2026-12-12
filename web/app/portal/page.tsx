@@ -232,6 +232,29 @@ export default function PortalPage() {
     }
   }
 
+  function isAuthExpiredError(err: unknown): boolean {
+    const msg = (err instanceof Error ? err.message : String(err || "")).toLowerCase();
+    return (
+      msg.includes("401") ||
+      msg.includes("unauthorized") ||
+      msg.includes("invalid token") ||
+      msg.includes("could not validate credentials")
+    );
+  }
+
+  function handleExpiredSession() {
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem("movingon_auth_token");
+      } catch {
+        // ignore
+      }
+    }
+    tokenRef.current = null;
+    setToken(null);
+    setError("Your session expired. Please sign in again so phone and desktop stay synced.");
+  }
+
   async function ensurePropertyAndRoom(
     activeTok: string
   ): Promise<{ prop: Property; roomId: number } | null> {
@@ -270,7 +293,10 @@ export default function PortalPage() {
         }
         if (!activeRoomId) return null;
         return { prop: activeProp, roomId: activeRoomId };
-      } catch {
+      } catch (err) {
+        if (isAuthExpiredError(err)) {
+          handleExpiredSession();
+        }
         return null;
       } finally {
         ensureContextPromiseRef.current = null;
@@ -322,8 +348,11 @@ export default function PortalPage() {
           return remapped;
         });
       }
-    } catch {
-      // Will automatically retry on the next 2.5s sync cycle
+    } catch (err) {
+      if (isAuthExpiredError(err)) {
+        handleExpiredSession();
+      }
+      // Otherwise automatically retries on the next 2.5s sync cycle
     } finally {
       uploadingTempIdsRef.current.delete(tempId);
     }
@@ -424,7 +453,10 @@ export default function PortalPage() {
           itemsRef.current = merged;
           return merged;
         });
-      } catch {
+      } catch (err) {
+        if (isAuthExpiredError(err)) {
+          handleExpiredSession();
+        }
         // ignore transient network errors
       }
     };
@@ -838,10 +870,8 @@ export default function PortalPage() {
               );
             }
           } catch (err) {
-            const msg = err instanceof Error ? err.message : "";
-            if (msg.includes("401") || msg.toLowerCase().includes("unauthorized") || msg.toLowerCase().includes("invalid token")) {
-              window.localStorage.removeItem("movingon_auth_token");
-              setToken(null);
+            if (isAuthExpiredError(err)) {
+              handleExpiredSession();
             }
           }
         }

@@ -67,7 +67,8 @@ async function apiFetch<T>(
   const res = await fetch(`${API_URL}${path}`, { ...options, headers });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail || `Request failed (${res.status})`);
+    const detail = body.detail || `Request failed (${res.status})`;
+    throw new Error(res.status === 401 ? `401: ${detail}` : detail);
   }
   return res.json() as Promise<T>;
 }
