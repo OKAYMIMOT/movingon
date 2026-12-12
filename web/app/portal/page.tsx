@@ -205,6 +205,8 @@ export default function PortalPage() {
   const roomIdRef = useRef<number | null>(null);
   const tokenRef = useRef<string | null>(null);
   const propertyRef = useRef<Property | null>(null);
+  const uploadingTempIdsRef = useRef<Set<number>>(new Set());
+  const ensureContextPromiseRef = useRef<Promise<{ prop: Property; roomId: number } | null> | null>(null);
   useEffect(() => {
     tokenRef.current = token;
   }, [token]);
@@ -218,6 +220,114 @@ export default function PortalPage() {
       }
     }
   }, [property]);
+
+  function cacheActiveRoomId(roomId: number | null) {
+    roomIdRef.current = roomId;
+    if (roomId && typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("movingon_active_room_id", String(roomId));
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  async function ensurePropertyAndRoom(
+    activeTok: string
+  ): Promise<{ prop: Property; roomId: number } | null> {
+    if (propertyRef.current && roomIdRef.current) {
+      return { prop: propertyRef.current, roomId: roomIdRef.current };
+    }
+    if (ensureContextPromiseRef.current) {
+      return ensureContextPromiseRef.current;
+    }
+    const work = (async (): Promise<{ prop: Property; roomId: number } | null> => {
+      try {
+        let activeProp = propertyRef.current;
+        if (!activeProp) {
+          let props = await listProperties(activeTok);
+          if (props.length === 0) {
+            const created = await createProperty(activeTok, "My Home", "Primary Residence");
+            props = [created];
+          }
+          activeProp = props[0] ?? null;
+          if (activeProp) {
+            propertyRef.current = activeProp;
+            setProperty(activeProp);
+          }
+        }
+        if (!activeProp) return null;
+
+        let activeRoomId = roomIdRef.current;
+        if (!activeRoomId) {
+          let rooms = await listRooms(activeTok, activeProp.id);
+          if (rooms.length === 0) {
+            const defaultRoom = await createRoom(activeTok, activeProp.id, "Home Walkthrough");
+            rooms = [defaultRoom];
+          }
+          activeRoomId = rooms[0]?.id ?? null;
+          cacheActiveRoomId(activeRoomId);
+        }
+        if (!activeRoomId) return null;
+        return { prop: activeProp, roomId: activeRoomId };
+      } catch {
+        return null;
+      } finally {
+        ensureContextPromiseRef.current = null;
+      }
+    })();
+    ensureContextPromiseRef.current = work;
+    return work;
+  }
+
+  async function pushPendingItemToCloud(item: InventoryItem): Promise<void> {
+    const activeTok = tokenRef.current;
+    if (!activeTok || demoMode) return;
+    const tempId = item.id;
+    if (tempId <= 1000000000) return;
+    if (deletedIdsRef.current.has(tempId)) return;
+    if (uploadingTempIdsRef.current.has(tempId)) return;
+
+    uploadingTempIdsRef.current.add(tempId);
+    try {
+      const ctx = await ensurePropertyAndRoom(activeTok);
+      if (!ctx) return;
+      const compactImg = await compressForDbSync(item.image_url);
+      const saved = await createInventoryItem(activeTok, ctx.prop.id, ctx.roomId, {
+        name: item.name,
+        category: item.category,
+        condition: item.condition,
+        confidence_score: item.confidence_score,
+        estimated_value: item.estimated_value,
+        image_url: compactImg,
+        quantity: item.quantity ?? 1,
+      });
+      if (saved?.id && saved.id !== tempId) {
+        if (itemVisualSigRef.current[tempId]) {
+          itemVisualSigRef.current[saved.id] = itemVisualSigRef.current[tempId];
+        }
+        if (itemCapturedAtRef.current[tempId]) {
+          itemCapturedAtRef.current[saved.id] = itemCapturedAtRef.current[tempId];
+        }
+        if (item.image_url) {
+          saveCachedItemImages([{ id: saved.id, image_url: item.image_url }]);
+        }
+        setItems((prev) => {
+          const remapped = prev.map((it) =>
+            it.id === tempId
+              ? { ...it, id: saved.id, property_id: saved.property_id, room_id: saved.room_id }
+              : it
+          );
+          itemsRef.current = remapped;
+          return remapped;
+        });
+      }
+    } catch {
+      // Will automatically retry on the next 2.5s sync cycle
+    } finally {
+      uploadingTempIdsRef.current.delete(tempId);
+    }
+  }
 
   function compressForDbSync(dataUrl?: string | null): Promise<string | null> {
     if (!dataUrl) return Promise.resolve(null);
@@ -242,13 +352,27 @@ export default function PortalPage() {
     });
   }
 
-  // Real-time cross-device sync (Phone <-> Desktop): poll Postgres every 2.5s so adds/deletes/updates mirror live
+  // Real-time cross-device sync (Phone <-> Desktop): push pending local scans & poll Postgres every 2.5s
   useEffect(() => {
-    if (!token || !property || demoMode) return;
+    if (!token || demoMode) return;
     let cancelled = false;
     const syncNow = async () => {
       try {
-        const remote = await listItems(token, property.id);
+        const ctx = await ensurePropertyAndRoom(token);
+        if (cancelled || !ctx) return;
+
+        // Retry pushing any locally-scanned items (id > 1e9) that haven't reached Postgres yet
+        const pendingLocal = itemsRef.current.filter(
+          (it) =>
+            it.id > 1000000000 &&
+            !deletedIdsRef.current.has(it.id) &&
+            !uploadingTempIdsRef.current.has(it.id)
+        );
+        for (const pending of pendingLocal) {
+          void pushPendingItemToCloud(pending);
+        }
+
+        const remote = await listItems(token, ctx.prop.id);
         if (cancelled) return;
         const filteredRemote = remote.filter((it) => !deletedIdsRef.current.has(it.id));
         const remoteById = new Map(filteredRemote.map((it) => [it.id, it]));
@@ -304,12 +428,22 @@ export default function PortalPage() {
         // ignore transient network errors
       }
     };
+    void syncNow();
     const timer = window.setInterval(() => {
       void syncNow();
     }, 2500);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void syncNow();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
   }, [token, property, demoMode]);
 
@@ -600,6 +734,13 @@ export default function PortalPage() {
                 propertyRef.current = parsedProp;
               }
             }
+            const savedRoomRaw = window.localStorage.getItem("movingon_active_room_id");
+            if (savedRoomRaw) {
+              const parsedRoomId = Number(savedRoomRaw);
+              if (Number.isFinite(parsedRoomId) && parsedRoomId > 0) {
+                roomIdRef.current = parsedRoomId;
+              }
+            }
             const savedItemsInit = readSavedItems().filter((it) => !unlistedSetInit.has(it.id));
             if (savedItemsInit.length > 0) {
               setItems(savedItemsInit);
@@ -616,8 +757,13 @@ export default function PortalPage() {
             // ignore
           }
           try {
-            const props = await listProperties(savedToken);
+            let props = await listProperties(savedToken);
             if (cancelled) return;
+            if (props.length === 0) {
+              const created = await createProperty(savedToken, "My Home", "Primary Residence");
+              if (cancelled) return;
+              props = [created];
+            }
             const activeProp = props[0] ?? null;
             setProperty(activeProp);
             if (activeProp) {
@@ -633,7 +779,7 @@ export default function PortalPage() {
                 const defaultRoom = await createRoom(savedToken, activeProp.id, "Home Walkthrough");
                 rooms = [defaultRoom];
               }
-              roomIdRef.current = rooms[0]?.id ?? null;
+              cacheActiveRoomId(rooms[0]?.id ?? null);
 
               const unlistedSet = readUnlistedIds();
               unlistedSet.forEach((id) => deletedIdsRef.current.add(id));
@@ -2279,41 +2425,8 @@ export default function PortalPage() {
         nextItems.push(createdItem);
 
         // Save to cloud Postgres in background so phone scans sync seamlessly to laptop Chrome
-        if (tokenRef.current && propertyRef.current && roomIdRef.current) {
-          const tempId = newId;
-          const activeTok = tokenRef.current;
-          const activePropId = propertyRef.current.id;
-          const activeRoomId = roomIdRef.current;
-          void compressForDbSync(createdItem.image_url)
-            .then((compactImg) =>
-              createInventoryItem(activeTok, activePropId, activeRoomId, {
-                name: createdItem.name,
-                category: createdItem.category,
-                condition: createdItem.condition,
-                confidence_score: createdItem.confidence_score,
-                estimated_value: createdItem.estimated_value,
-                image_url: compactImg,
-                quantity: createdItem.quantity ?? 1,
-              })
-            )
-            .then((saved) => {
-              if (saved?.id && saved.id !== tempId) {
-                if (itemVisualSigRef.current[tempId]) {
-                  itemVisualSigRef.current[saved.id] = itemVisualSigRef.current[tempId];
-                }
-                if (itemCapturedAtRef.current[tempId]) {
-                  itemCapturedAtRef.current[saved.id] = itemCapturedAtRef.current[tempId];
-                }
-                setItems((prev) => {
-                  const remapped = prev.map((it) =>
-                    it.id === tempId ? { ...it, id: saved.id, room_id: saved.room_id } : it
-                  );
-                  itemsRef.current = remapped;
-                  return remapped;
-                });
-              }
-            })
-            .catch(() => {});
+        if (tokenRef.current && !demoMode) {
+          void pushPendingItemToCloud(createdItem);
         }
       }
 
@@ -2491,6 +2604,9 @@ export default function PortalPage() {
       if (isRegister && address.trim()) {
         const created = await createProperty(res.access_token, address.trim(), address.trim());
         props = [created, ...props];
+      } else if (props.length === 0) {
+        const created = await createProperty(res.access_token, "My Home", "Primary Residence");
+        props = [created];
       }
       const activeProp = props[0] ?? null;
       setProperty(activeProp);
@@ -2507,7 +2623,7 @@ export default function PortalPage() {
           const defaultRoom = await createRoom(res.access_token, activeProp.id, "Home Walkthrough");
           rooms = [defaultRoom];
         }
-        roomIdRef.current = rooms[0]?.id ?? null;
+        cacheActiveRoomId(rooms[0]?.id ?? null);
         const unlistedSet = readUnlistedIds();
         const cachedImages = readCachedItemImages();
         if (existingItems.length > 0) {
