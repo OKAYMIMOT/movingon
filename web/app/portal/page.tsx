@@ -2453,12 +2453,12 @@ export default function PortalPage() {
       if (detNorm === exNorm) {
         return i;
       }
-      // Subset containment in same category (e.g. "Coffee Table" inside "Walnut Coffee Table")
+      // Subset containment in same category (require >= 2 tokens so generic 1-word items like "Light" don't swallow distinct "Vintage Studio Light")
       const overlap = [...exSet].filter((t) => detSet.has(t)).length;
       const minLen = Math.min(detSet.size, exSet.size);
       const detCat = (detectedCategory || "").trim().toLowerCase();
       const exCat = (existing.category || "").trim().toLowerCase();
-      if (minLen >= 1 && overlap === minLen && (!detCat || !exCat || detCat === exCat)) {
+      if (minLen >= 2 && overlap === minLen && (!detCat || !exCat || detCat === exCat)) {
         return i;
       }
       // Time-window same-object merge: if same head noun in same category within 10s, it's the same physical item from a parallel worker
@@ -2599,7 +2599,7 @@ export default function PortalPage() {
             for (let k = 0; k < cropSig.length; k++) {
               diff += Math.abs(cropSig[k] - prevSig[k]);
             }
-            if (diff / cropSig.length < 22) {
+            if (diff / cropSig.length < 12) {
               existingIdx = i;
               break;
             }
