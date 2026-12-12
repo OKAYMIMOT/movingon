@@ -53,14 +53,15 @@ export async function POST(req: NextRequest) {
             .join(", ")
         : "flexible upcoming dates";
 
-    // Only expose general city/neighborhood to the AI — NEVER pass the street address so it can never leak
+    const fullPickupAddress = (propertyAddress || "").trim();
+    // Town / general area for early inquiries before the buyer is serious & ready to pick up
     const generalArea = (() => {
-      if (!propertyAddress) return "local pickup";
-      const parts = propertyAddress
+      if (!fullPickupAddress) return "local pickup";
+      const parts = fullPickupAddress
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      return parts.length >= 2 ? parts.slice(1).join(", ") : "local pickup";
+      return parts.length >= 2 ? parts[1] : "local pickup";
     })();
 
     const prompt = `You are an automated seller assistant on Facebook Marketplace / eBay / Craigslist for MovingOn.
@@ -68,7 +69,8 @@ Item: "${itemName}"
 Condition: "${condition || "good"}"
 Price: ${roundedPrice}$
 Seller's ONLY available pickup dates and times: ${datesText}
-General pickup area (city/neighborhood ONLY): ${generalArea}
+General pickup town (for early inquiries): ${generalArea}
+Full pickup address (ONLY share once the buyer is serious/committed to picking up and asks for the address/meet-up location or says they are ready to head over): ${fullPickupAddress || generalArea}
 
 Recent conversation:
 ${history.map((m) => `${m.role.toUpperCase()}: ${m.text}`).join("\n")}
@@ -85,8 +87,10 @@ Write a very short, chill, nonchalant, human-sounding seller reply (1 short sent
 8. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
 9. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, briefly decline and say the price is firm.
 10. Whenever discussing pickup, availability, or scheduling, phrase it like "It's available for pick up on ${datesText}" (never say "I can do local pickup on"), without parentheses.
-11. NEVER share or mention a street address or house number in your reply. If the buyer asks where pickup is, only mention the general area (${generalArea}).
-12. If the buyer confirms one of the available pickup dates/times, briefly confirm it like "Sounds good, let me know when you're heading over and I'll send the address." (never include an address in that message).
+11. Address & meet-up location rules:
+   - Before the buyer is clearly serious and willing to pick it up, NEVER share the street address — only give the town (${generalArea}) as the general area to meet up.
+   - Once the buyer is serious and committed to picking up (for example, they agreed to buy/pick up or confirmed a pickup time) AND they ask for the meet-up location, address, where to go, or any variant of that (or say they are ready to head over / on their way), send them the full pickup address (${fullPickupAddress || generalArea}).
+12. If the buyer confirms one of the available pickup dates/times (and is not yet asking for the address or saying they are ready to head over right now), reply: "Sounds good, let me know when you are ready to head over and I will send the address."
 
 Return ONLY valid JSON (no markdown fences):
 {
