@@ -483,40 +483,35 @@ export default function PortalPage() {
           portalStateHydratedRef.current = true;
         }
 
-        // Sync published listings across devices
+        // Sync published listings across devices (source of truth = backend so Unlist / Unlist All mirrors live)
         if (Array.isArray(remoteListings)) {
           const filteredListings = remoteListings.filter(
             (l) => !deletedIdsRef.current.has(l.item_id)
           );
-          if (filteredListings.length > 0) {
-            setListings((prev) => {
-              const combined = [...filteredListings, ...prev].filter(
-                (l) => !deletedIdsRef.current.has(l.item_id)
-              );
-              const seen = new Set<string>();
-              const deduped = combined.filter((l) => {
-                const k = `${l.platform}::${l.item_id}`;
-                if (seen.has(k)) return false;
-                seen.add(k);
-                return true;
-              });
-              if (
-                deduped.length === prev.length &&
-                deduped.every(
-                  (d, idx) =>
-                    prev[idx] &&
-                    prev[idx].id === d.id &&
-                    prev[idx].item_id === d.item_id &&
-                    prev[idx].status === d.status
-                )
-              ) {
-                return prev;
-              }
-              saveListingsToStorage(deduped);
-              return deduped;
-            });
-            setOrdersPlaced(true);
-          }
+          const seen = new Set<string>();
+          const deduped = filteredListings.filter((l) => {
+            const k = `${l.platform}::${l.item_id}`;
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
+          setListings((prev) => {
+            if (
+              deduped.length === prev.length &&
+              deduped.every(
+                (d, idx) =>
+                  prev[idx] &&
+                  prev[idx].id === d.id &&
+                  prev[idx].item_id === d.item_id &&
+                  prev[idx].status === d.status
+              )
+            ) {
+              return prev;
+            }
+            saveListingsToStorage(deduped);
+            return deduped;
+          });
+          setOrdersPlaced(deduped.length > 0);
         }
 
         const filteredRemote = remote.filter((it) => !deletedIdsRef.current.has(it.id));
