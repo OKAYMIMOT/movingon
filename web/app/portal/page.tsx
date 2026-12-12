@@ -4271,11 +4271,10 @@ export default function PortalPage() {
           </div>
 
           <div
-            className="mo-panel"
+            className="mo-panel mo-desktop-only"
             style={{
               padding: "14px 18px",
               background: "#ffffff",
-              display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
               gap: 12,
@@ -5292,8 +5291,12 @@ export default function PortalPage() {
           justify-content: space-between;
           gap: 12px;
         }
+        .mo-desktop-only {
+          display: none;
+        }
         @media (min-width: 720px) {
-          .mo-desktop-nav {
+          .mo-desktop-nav,
+          .mo-desktop-only {
             display: flex;
           }
         }
