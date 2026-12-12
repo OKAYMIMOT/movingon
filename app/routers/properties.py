@@ -258,8 +258,17 @@ def save_portal_state(
     current_user: User = Depends(get_current_user),
 ):
     prop, _ = _require_property_member(db, property_id, current_user.id)
+    prev_version = 0
+    if prop.portal_state:
+        try:
+            existing = json.loads(prop.portal_state)
+            if isinstance(existing, dict):
+                prev_version = int(existing.get("updated_at") or 0)
+        except Exception:
+            prev_version = 0
+    next_version = prev_version + 1
     prop.portal_state = json.dumps(
-        {"state": payload.state, "updated_at": payload.updated_at}
+        {"state": payload.state, "updated_at": next_version}
     )
     db.commit()
-    return payload
+    return PortalStatePayload(state=payload.state, updated_at=next_version)

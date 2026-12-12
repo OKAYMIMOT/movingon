@@ -211,6 +211,8 @@ export default function PortalPage() {
   const ensureContextPromiseRef = useRef<Promise<{ prop: Property; roomId: number } | null> | null>(null);
   const portalStateUpdatedAtRef = useRef<number>(0);
   const applyingRemoteStateRef = useRef<boolean>(false);
+  const portalStateSavingRef = useRef<boolean>(false);
+  const portalStateHydratedRef = useRef<boolean>(false);
   useEffect(() => {
     tokenRef.current = token;
   }, [token]);
@@ -415,10 +417,13 @@ export default function PortalPage() {
         // Sync calendar dates, time windows, polished listings, connected marketplaces, auto-donate days, and phone
         if (
           remotePortal &&
-          remotePortal.updated_at > portalStateUpdatedAtRef.current &&
+          !portalStateSavingRef.current &&
+          remotePortal.updated_at > 0 &&
+          remotePortal.updated_at !== portalStateUpdatedAtRef.current &&
           remotePortal.state
         ) {
           portalStateUpdatedAtRef.current = remotePortal.updated_at;
+          portalStateHydratedRef.current = true;
           applyingRemoteStateRef.current = true;
           const st = remotePortal.state;
           if (Array.isArray(st.selectedDates)) {
@@ -463,6 +468,8 @@ export default function PortalPage() {
           window.setTimeout(() => {
             applyingRemoteStateRef.current = false;
           }, 0);
+        } else if (remotePortal) {
+          portalStateHydratedRef.current = true;
         }
 
         // Sync published listings across devices
@@ -994,12 +1001,11 @@ export default function PortalPage() {
     } catch {
       // ignore storage errors
     }
-    if (applyingRemoteStateRef.current) return;
+    if (applyingRemoteStateRef.current || !portalStateHydratedRef.current) return;
     const activeTok = tokenRef.current;
     const activeProp = propertyRef.current;
     if (!activeTok || !activeProp || demoMode) return;
-    const ts = Date.now();
-    portalStateUpdatedAtRef.current = ts;
+    portalStateSavingRef.current = true;
     const timer = window.setTimeout(() => {
       void savePortalState(
         activeTok,
@@ -1012,10 +1018,22 @@ export default function PortalPage() {
           autoDonateDays,
           phone,
         },
-        ts
-      ).catch(() => {});
-    }, 250);
-    return () => window.clearTimeout(timer);
+        portalStateUpdatedAtRef.current
+      )
+        .then((saved) => {
+          if (saved && typeof saved.updated_at === "number") {
+            portalStateUpdatedAtRef.current = saved.updated_at;
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          portalStateSavingRef.current = false;
+        });
+    }, 200);
+    return () => {
+      window.clearTimeout(timer);
+      portalStateSavingRef.current = false;
+    };
   }, [selectedDates, dateTimes, polishedListings, connectedMarketplaces, autoDonateDays, phone, demoMode]);
   const [polishingListingId, setPolishingListingId] = useState<number | null>(
     null
