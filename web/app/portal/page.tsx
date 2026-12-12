@@ -213,6 +213,8 @@ export default function PortalPage() {
   const applyingRemoteStateRef = useRef<boolean>(false);
   const portalStateSavingRef = useRef<boolean>(false);
   const portalStateHydratedRef = useRef<boolean>(false);
+  const itemEditTimersRef = useRef<Record<string, number>>({});
+  const pendingItemEditsRef = useRef<Record<number, { name?: string; estimated_value?: number }>>({});
   useEffect(() => {
     tokenRef.current = token;
   }, [token]);
@@ -438,6 +440,15 @@ export default function PortalPage() {
               window.localStorage.setItem("movingon_date_times", JSON.stringify(st.dateTimes));
             } catch {}
           }
+          if (st.dateHourRanges && typeof st.dateHourRanges === "object") {
+            setDateHourRanges(st.dateHourRanges);
+            try {
+              window.localStorage.setItem(
+                "movingon_date_hour_ranges",
+                JSON.stringify(st.dateHourRanges)
+              );
+            } catch {}
+          }
           if (st.polishedListings && typeof st.polishedListings === "object") {
             setPolishedListings(st.polishedListings);
             try {
@@ -530,8 +541,14 @@ export default function PortalPage() {
               }
               const useLocal = Boolean(localDispositionRef.current[r.id]);
               const cachedImages = readCachedItemImages();
+              const pendingEdit = pendingItemEditsRef.current[r.id];
               return {
                 ...r,
+                name: pendingEdit?.name !== undefined ? pendingEdit.name : r.name,
+                estimated_value:
+                  pendingEdit?.estimated_value !== undefined
+                    ? pendingEdit.estimated_value
+                    : r.estimated_value,
                 disposition: useLocal ? localDispositionRef.current[r.id].value : remoteDisp,
                 image_url: r.image_url || prevById.get(r.id)?.image_url || cachedImages[r.id],
               };
@@ -820,6 +837,13 @@ export default function PortalPage() {
             setDateTimes(parsedTimes);
           }
         }
+        const savedHourRangesRaw = window.localStorage.getItem("movingon_date_hour_ranges");
+        if (savedHourRangesRaw) {
+          const parsedRanges = JSON.parse(savedHourRangesRaw);
+          if (parsedRanges && typeof parsedRanges === "object") {
+            setDateHourRanges(parsedRanges);
+          }
+        }
         if (savedPolishedRaw) {
           const parsedPolished = JSON.parse(savedPolishedRaw);
           if (parsedPolished && typeof parsedPolished === "object") {
@@ -997,6 +1021,7 @@ export default function PortalPage() {
     try {
       window.localStorage.setItem("movingon_selected_dates", JSON.stringify(selectedDates));
       window.localStorage.setItem("movingon_date_times", JSON.stringify(dateTimes));
+      window.localStorage.setItem("movingon_date_hour_ranges", JSON.stringify(dateHourRanges));
       window.localStorage.setItem("movingon_polished_listings", JSON.stringify(polishedListings));
     } catch {
       // ignore storage errors
@@ -1013,6 +1038,7 @@ export default function PortalPage() {
         {
           selectedDates,
           dateTimes,
+          dateHourRanges,
           polishedListings,
           connectedMarketplaces,
           autoDonateDays,
@@ -1034,7 +1060,7 @@ export default function PortalPage() {
       window.clearTimeout(timer);
       portalStateSavingRef.current = false;
     };
-  }, [selectedDates, dateTimes, polishedListings, connectedMarketplaces, autoDonateDays, phone, demoMode]);
+  }, [selectedDates, dateTimes, dateHourRanges, polishedListings, connectedMarketplaces, autoDonateDays, phone, demoMode]);
   const [polishingListingId, setPolishingListingId] = useState<number | null>(
     null
   );
@@ -1938,6 +1964,33 @@ export default function PortalPage() {
     setPolishedListings((prev) =>
       prev[itemId] ? { ...prev, [itemId]: { ...prev[itemId], title: rawName } } : prev
     );
+    if (tokenRef.current && propertyRef.current && itemId < 1000000000 && !demoMode) {
+      pendingItemEditsRef.current[itemId] = {
+        ...pendingItemEditsRef.current[itemId],
+        name: rawName,
+      };
+      const key = `name:${itemId}`;
+      if (itemEditTimersRef.current[key]) {
+        window.clearTimeout(itemEditTimersRef.current[key]);
+      }
+      const tok = tokenRef.current;
+      const pid = propertyRef.current.id;
+      itemEditTimersRef.current[key] = window.setTimeout(() => {
+        void updateInventoryItem(tok, pid, itemId, { name: rawName })
+          .catch(() => {})
+          .finally(() => {
+            if (pendingItemEditsRef.current[itemId]?.name === rawName) {
+              delete pendingItemEditsRef.current[itemId].name;
+              if (
+                pendingItemEditsRef.current[itemId].name === undefined &&
+                pendingItemEditsRef.current[itemId].estimated_value === undefined
+              ) {
+                delete pendingItemEditsRef.current[itemId];
+              }
+            }
+          });
+      }, 350);
+    }
   }
 
   function handleUpdateItemPrice(itemId: number, raw: string) {
@@ -1949,6 +2002,33 @@ export default function PortalPage() {
       itemsRef.current = next;
       return next;
     });
+    if (tokenRef.current && propertyRef.current && itemId < 1000000000 && !demoMode) {
+      pendingItemEditsRef.current[itemId] = {
+        ...pendingItemEditsRef.current[itemId],
+        estimated_value: parsed,
+      };
+      const key = `price:${itemId}`;
+      if (itemEditTimersRef.current[key]) {
+        window.clearTimeout(itemEditTimersRef.current[key]);
+      }
+      const tok = tokenRef.current;
+      const pid = propertyRef.current.id;
+      itemEditTimersRef.current[key] = window.setTimeout(() => {
+        void updateInventoryItem(tok, pid, itemId, { estimated_value: parsed })
+          .catch(() => {})
+          .finally(() => {
+            if (pendingItemEditsRef.current[itemId]?.estimated_value === parsed) {
+              delete pendingItemEditsRef.current[itemId].estimated_value;
+              if (
+                pendingItemEditsRef.current[itemId].name === undefined &&
+                pendingItemEditsRef.current[itemId].estimated_value === undefined
+              ) {
+                delete pendingItemEditsRef.current[itemId];
+              }
+            }
+          });
+      }, 350);
+    }
   }
 
   function handleDownloadDispositionPdf(kind: "keep" | "remove" | "donate" | "sell") {

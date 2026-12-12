@@ -455,6 +455,7 @@ export function createItemPhotoUpload(
 export interface PortalSyncState {
   selectedDates?: string[];
   dateTimes?: Record<string, string>;
+  dateHourRanges?: Record<string, { start: number; end: number }>;
   polishedListings?: Record<number, { title: string; description: string }>;
   connectedMarketplaces?: string[];
   autoDonateDays?: 0 | 7 | 14;
