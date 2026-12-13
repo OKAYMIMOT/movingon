@@ -4543,6 +4543,11 @@ export default function PortalPage() {
                               value={readyTitle}
                               aria-label={`Edit name for ${item.name}`}
                               onClick={(e) => e.stopPropagation()}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              onKeyUp={(e) => {
+                                if (e.key === " ") e.preventDefault();
+                                e.stopPropagation();
+                              }}
                               onChange={(e) => handleUpdateItemName(item.id, e.target.value)}
                               style={{
                                 fontWeight: 700,
