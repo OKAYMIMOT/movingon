@@ -1,12 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit } from "../../../lib/rateLimit";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
   "https://movingon-api.onrender.com";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authHeader = req.headers.get("authorization");
+  if (!authHeader) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
   try {
-    const res = await fetch(`${API_BASE}/harbor-light`, { cache: "no-store" });
+    const res = await fetch(`${API_BASE}/harbor-light`, {
+      headers: { Authorization: authHeader },
+      cache: "no-store",
+    });
     const data = await res.json();
     return NextResponse.json(data, { status: res.status });
   } catch (err) {
@@ -18,11 +26,17 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = checkRateLimit(req, { route: "harbor-light", limit: 20 });
+  if (limited) return limited;
+  const authHeader = req.headers.get("authorization");
+  if (!authHeader) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const res = await fetch(`${API_BASE}/harbor-light`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: authHeader },
       body: JSON.stringify(body),
     });
     const data = await res.json();
@@ -64,11 +78,15 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const authHeader = req.headers.get("authorization");
+  if (!authHeader) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const res = await fetch(`${API_BASE}/harbor-light`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: authHeader },
       body: JSON.stringify(body),
     });
     const data = await res.json();

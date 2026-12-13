@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cleanJsonText, generateStructuredJson } from "../../../lib/aiProvider";
 import { checkRateLimit } from "../../../lib/rateLimit";
+import { requireAuth } from "../../../lib/requireAuth";
 
 export async function POST(req: NextRequest) {
   const limited = checkRateLimit(req, { route: "identify", limit: 60 });
   if (limited) return limited;
+  const unauth = await requireAuth(req);
+  if (unauth) return unauth;
 
   try {
     const { imageBase64, existingNames = [] } = (await req.json()) as {

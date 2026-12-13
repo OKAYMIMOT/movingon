@@ -1,6 +1,6 @@
 // Bridge between MovingOn web app and MovingOn Chrome Extension
 document.documentElement.setAttribute("data-movingon-extension", "1.0.0");
-window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, "*");
+window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, window.location.origin);
 
 function safeSendMessage(payload, onResponse) {
   if (typeof chrome === "undefined" || !chrome.runtime?.id || typeof chrome.runtime.sendMessage !== "function") {
@@ -21,12 +21,12 @@ function safeSendMessage(payload, onResponse) {
 }
 
 window.addEventListener("message", (event) => {
-  if (event.source !== window || !event.data) return;
+  if (event.source !== window || event.origin !== window.location.origin || !event.data) return;
 
   if (event.data.type === "MOVINGON_PING_EXTENSION") {
     if (typeof chrome !== "undefined" && chrome.runtime?.id) {
       document.documentElement.setAttribute("data-movingon-extension", "1.0.0");
-      window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, "*");
+      window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, window.location.origin);
     }
     return;
   }
@@ -44,7 +44,7 @@ window.addEventListener("message", (event) => {
             type: "MOVINGON_UNLIST_LISTINGS_ACK",
             ok: Boolean(response?.ok),
           },
-          "*"
+          window.location.origin
         );
       }
     );
@@ -68,7 +68,7 @@ window.addEventListener("message", (event) => {
             ok: Boolean(response?.ok),
             count: response?.count ?? 0,
           },
-          "*"
+          window.location.origin
         );
       }
     );
@@ -85,7 +85,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
           itemName: msg.itemName,
           buyerMessage: msg.buyerMessage,
         },
-        "*"
+        window.location.origin
       );
     }
   });

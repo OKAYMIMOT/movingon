@@ -21,7 +21,6 @@ class RegisterRequest(BaseModel):
     email: str
     full_name: str
     password: str
-    role: UserRole = UserRole.OWNER
 
 
 class LoginRequest(BaseModel):
@@ -57,7 +56,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         email=payload.email,
         full_name=payload.full_name,
         hashed_password=hash_password(payload.password),
-        role=payload.role,
+        role=UserRole.OWNER,
     )
     db.add(user)
     db.commit()

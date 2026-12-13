@@ -38,8 +38,15 @@ client = TestClient(app)
 def _register_and_login(email: str, full_name: str, role: str = "owner") -> str:
     client.post(
         "/auth/register",
-        json={"email": email, "full_name": full_name, "password": "password-123", "role": role},
+        json={"email": email, "full_name": full_name, "password": "password-123"},
     )
+    if role != "owner":
+        from app.models import User, UserRole
+        with TestingSessionLocal() as db:
+            user = db.query(User).filter(User.email == email).first()
+            if user:
+                user.role = UserRole(role)
+                db.commit()
     res = client.post("/auth/login", json={"email": email, "password": "password-123"})
     return res.json()["access_token"]
 

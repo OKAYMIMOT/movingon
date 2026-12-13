@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cleanJsonText } from "../../../lib/aiProvider";
 import { checkRateLimit } from "../../../lib/rateLimit";
+import { requireAuth } from "../../../lib/requireAuth";
 
 export async function POST(req: NextRequest) {
   const limited = checkRateLimit(req, { route: "price-check", limit: 40 });
   if (limited) return limited;
+  const unauth = await requireAuth(req);
+  if (unauth) return unauth;
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {

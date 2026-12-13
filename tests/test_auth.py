@@ -104,7 +104,7 @@ def test_role_based_access_control():
     )
     assert forbidden.status_code == 403
 
-    client.post(
+    reg_resp = client.post(
         "/auth/register",
         json={
             "email": "admin@example.com",
@@ -113,6 +113,13 @@ def test_role_based_access_control():
             "role": "admin",
         },
     )
+    assert reg_resp.status_code == 201
+    assert reg_resp.json()["role"] == "owner"
+    from app.models import User, UserRole
+    with TestingSessionLocal() as db:
+        user = db.query(User).filter(User.email == "admin@example.com").first()
+        user.role = UserRole.ADMIN
+        db.commit()
     admin_token = client.post(
         "/auth/login",
         json={"email": "admin@example.com", "password": "password-123"},

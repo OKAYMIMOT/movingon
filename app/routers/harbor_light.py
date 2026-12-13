@@ -5,8 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.auth import get_current_user
 from app.db import get_db
-from app.models import HarborLightDonation
+from app.models import HarborLightDonation, User
 
 router = APIRouter(prefix="/harbor-light", tags=["harbor-light"])
 
@@ -43,13 +44,20 @@ def _serialize(row: HarborLightDonation) -> dict[str, Any]:
 
 
 @router.get("")
-def list_donations(db: Session = Depends(get_db)):
+def list_donations(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     rows = db.query(HarborLightDonation).order_by(HarborLightDonation.created_at.desc()).all()
     return {"requests": [_serialize(r) for r in rows]}
 
 
 @router.post("", status_code=201)
-def create_donation(payload: HarborLightCreate, db: Session = Depends(get_db)):
+def create_donation(
+    payload: HarborLightCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     if not payload.items:
         raise HTTPException(status_code=400, detail="At least one donated item is required.")
     total_val = sum(int(i.get("estimatedValue") or 0) for i in payload.items)
@@ -70,7 +78,11 @@ def create_donation(payload: HarborLightCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("")
-def update_donation(payload: HarborLightPatch, db: Session = Depends(get_db)):
+def update_donation(
+    payload: HarborLightPatch,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     try:
         row_id = int(payload.id)
     except (TypeError, ValueError):

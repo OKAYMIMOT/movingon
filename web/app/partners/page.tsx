@@ -30,17 +30,17 @@ export default function PartnersPage() {
     }>
   >([]);
 
-  async function loadHarborQueue() {
-    const res = await fetch("/api/harbor-light").catch(() => null);
+  async function loadHarborQueue(authToken?: string | null) {
+    const activeToken = authToken ?? token;
+    if (!activeToken) return;
+    const res = await fetch("/api/harbor-light", {
+      headers: { Authorization: `Bearer ${activeToken}` },
+    }).catch(() => null);
     if (res?.ok) {
       const data = await res.json();
       setHarborRequests(Array.isArray(data.requests) ? data.requests : []);
     }
   }
-
-  useEffect(() => {
-    void loadHarborQueue();
-  }, []);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -48,6 +48,7 @@ export default function PartnersPage() {
     try {
       const res = await login(email, password);
       setToken(res.access_token);
+      void loadHarborQueue(res.access_token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     }

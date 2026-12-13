@@ -13,7 +13,15 @@ class Settings(BaseSettings):
     aws_default_region: str = "us-east-1"
     jwt_secret: str = "dev-secret-change-in-production"
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 43200
+    jwt_expire_minutes: int = 1440
+
+    def model_post_init(self, __context: object) -> None:
+        if self.app_env.lower() != "development" and (
+            not self.jwt_secret or self.jwt_secret == "dev-secret-change-in-production"
+        ):
+            raise ValueError(
+                "JWT_SECRET must be set to a strong non-default value when APP_ENV != 'development'."
+            )
     stripe_secret_key: str | None = None
     stripe_webhook_secret: str | None = None
     stripe_flat_fee_cents: int = 49900

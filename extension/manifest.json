@@ -6,7 +6,6 @@
   "permissions": ["tabs", "storage", "unlimitedStorage", "scripting", "alarms"],
   "host_permissions": [
     "https://movingon-nine.vercel.app/*",
-    "https://*.vercel.app/*",
     "http://localhost:3000/*",
     "http://localhost:3001/*",
     "https://www.facebook.com/*",
@@ -39,7 +38,6 @@
     {
       "matches": [
         "https://movingon-nine.vercel.app/*",
-        "https://*.vercel.app/*",
         "http://localhost:3000/*",
         "http://localhost:3001/*"
       ],

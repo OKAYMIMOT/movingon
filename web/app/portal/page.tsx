@@ -2,6 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  addUnlistedIds,
+  readCachedItemImages,
+  readSavedItems,
+  readSavedListings,
+  readUnlistedIds,
+  removeUnlistedIds,
+  saveCachedItemImages,
+  saveItemsToStorage,
+  saveListingsToStorage,
+} from "../../lib/portalStorage";
+import {
   InventoryItem,
   MarketplaceListing,
   Property,
@@ -68,116 +79,6 @@ export default function PortalPage() {
       }
       return nextStep;
     });
-  }
-
-  function readCachedItemImages(): Record<number, string> {
-    if (typeof window === "undefined") return {};
-    try {
-      const raw = window.localStorage.getItem("movingon_item_images");
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-      return {};
-    }
-  }
-
-  function saveCachedItemImages(list: Array<{ id: number; image_url?: string }>) {
-    if (typeof window === "undefined") return;
-    try {
-      const existing = readCachedItemImages();
-      let changed = false;
-      for (const it of list) {
-        if (it.image_url && existing[it.id] !== it.image_url) {
-          existing[it.id] = it.image_url;
-          changed = true;
-        }
-      }
-      if (!changed) return;
-      const trimmed = Object.fromEntries(Object.entries(existing).slice(-40));
-      window.localStorage.setItem("movingon_item_images", JSON.stringify(trimmed));
-    } catch {
-      // ignore quota errors
-    }
-  }
-
-  function readUnlistedIds(): Set<number> {
-    if (typeof window === "undefined") return new Set();
-    try {
-      const raw = window.localStorage.getItem("movingon_unlisted_item_ids");
-      const parsed = raw ? JSON.parse(raw) : [];
-      return new Set(Array.isArray(parsed) ? parsed.filter((x): x is number => typeof x === "number") : []);
-    } catch {
-      return new Set();
-    }
-  }
-
-  function addUnlistedIds(ids: number[]) {
-    if (typeof window === "undefined" || ids.length === 0) return;
-    try {
-      const next = readUnlistedIds();
-      ids.forEach((id) => next.add(id));
-      window.localStorage.setItem("movingon_unlisted_item_ids", JSON.stringify(Array.from(next).slice(-200)));
-    } catch {
-      // ignore
-    }
-  }
-
-  function removeUnlistedIds(ids: number[]) {
-    if (typeof window === "undefined" || ids.length === 0) return;
-    try {
-      const next = readUnlistedIds();
-      ids.forEach((id) => next.delete(id));
-      window.localStorage.setItem("movingon_unlisted_item_ids", JSON.stringify(Array.from(next)));
-    } catch {
-      // ignore
-    }
-  }
-
-  function readSavedListings(): MarketplaceListing[] {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = window.localStorage.getItem("movingon_published_listings");
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function saveListingsToStorage(next: MarketplaceListing[]) {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem("movingon_published_listings", JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  }
-
-  function readSavedItems(): Array<InventoryItem & { image_url?: string }> {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = window.localStorage.getItem("movingon_saved_items");
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(parsed)) return [];
-      const cachedImages = readCachedItemImages();
-      return parsed.map((it) => ({
-        ...it,
-        image_url: it.image_url || cachedImages[it.id],
-      }));
-    } catch {
-      return [];
-    }
-  }
-
-  function saveItemsToStorage(list: Array<InventoryItem & { image_url?: string }>) {
-    if (typeof window === "undefined") return;
-    try {
-      const slim = list.map(({ image_url: _img, ...rest }) => rest);
-      window.localStorage.setItem("movingon_saved_items", JSON.stringify(slim));
-    } catch {
-      // ignore
-    }
   }
 
   // Browser Back button navigates to previous portal step instead of jumping out to Get Started
@@ -866,7 +767,7 @@ export default function PortalPage() {
             { id: 2, name: "ClearHome Eco Removal", service_type: "junk_removal", contact_email: "schedule@clearhome.example" },
           ]);
           const unlistedSet = readUnlistedIds();
-          const savedListings = readSavedListings().filter((l) => !unlistedSet.has(l.item_id));
+          const savedListings = readSavedListings<MarketplaceListing>().filter((l) => !unlistedSet.has(l.item_id));
           setListings(savedListings);
           if (savedListings.length > 0) setOrdersPlaced(true);
           setShowCameraModal(restoredStep === "camera");
@@ -902,7 +803,7 @@ export default function PortalPage() {
               setItems(savedItemsInit);
               itemsRef.current = savedItemsInit;
             }
-            const savedListingsInit = readSavedListings().filter(
+            const savedListingsInit = readSavedListings<MarketplaceListing>().filter(
               (l) => !unlistedSetInit.has(l.item_id)
             );
             if (savedListingsInit.length > 0) {
@@ -967,7 +868,7 @@ export default function PortalPage() {
               }
 
               // Merge backend published listings + localStorage published listings, excluding any unlisted items
-              const combined = [...existingListings, ...readSavedListings()].filter(
+              const combined = [...existingListings, ...readSavedListings<MarketplaceListing>()].filter(
                 (l) => !unlistedSet.has(l.item_id)
               );
               const seen = new Set<string>();
@@ -1422,12 +1323,12 @@ export default function PortalPage() {
     return item.image_url;
   }
 
-  // Run Cloud Gemini Studio AI + Live Google Search Price Verification in parallel on Step 2
+  // Run Cloud Gemini Studio AI + Live Google Search Price Verification lazily ONLY for items marked "sell"
   useEffect(() => {
     if (step !== "review") return;
     let cancelled = false;
     const queue = items.filter((i) => {
-      if (!i.image_url || deletedIdsRef.current.has(i.id)) return false;
+      if (i.disposition !== "sell" || !i.image_url || deletedIdsRef.current.has(i.id)) return false;
       const alreadyStudio =
         studioProcessedIdsRef.current.has(i.id) ||
         Boolean(i.notes?.includes("studio_done"));
@@ -1460,7 +1361,7 @@ export default function PortalPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, items.length]);
+  }, [step, items]);
 
   async function autoPrepareSellItem(item: InventoryItem) {
     let bestImage = item.image_url;
