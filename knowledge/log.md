@@ -25,9 +25,10 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
   * **Camera Deduplication & Mobile Title Input Fixes (`web/app/portal/page.tsx`, `web/app/api/identify/route.ts`)**:
     * Tightened `findMatchingItemIndex` subset matching from `minLen >= 1` to `minLen >= 2` and visual crop diff threshold from `< 22` to `< 12` (plus clarified the `/api/identify` prompt) so distinct items in the same category (e.g., vintage studio lights vs. an existing lamp) register as new items instead of merging as a `"Better photo"`.
     * Added `onKeyDown` / `onKeyUp` spacebar propagation guards on the inline listing title `<input>` so pressing Space on mobile/desktop no longer toggles `<details>` (**View Listing**).
+    * Removed the dead per-item **Post Listing** button on Page 3, leaving only **Post All Listings**.
   * **PRD Persona & Story (`docs/PRD_PERSONA.md`, `docs/PRD_PERSONA_STORY.md`)**:
     * Created the MovingOn PRD Persona (**Sarah Jenkins**) and end-to-end 3-act PRD Persona Story and uploaded both to the MovingOn NotebookLM notebook.
-* **Commits**: `ca425ac`..`c026e97` (pushed to `main`, deployed on Vercel & Render).
+* **Commits**: `ca425ac`..`a4f69f6` (pushed to `main`, deployed on Vercel & Render).
 * **Verified**: `npx tsc --noEmit` (0 errors), `pytest tests/test_auth.py tests/test_properties.py tests/test_inventory.py` (all passed), live phone-to-desktop sync verified working for photos, calendar dates, times, titles, and prices.
 
 ## 2026-12-11 - Live AI Seller Perfection, Full Batch Publishing Fix, Photo Retention & Page 3 Refresh Persistence
