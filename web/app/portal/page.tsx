@@ -4621,21 +4621,6 @@ export default function PortalPage() {
                         >
                           View Listing
                         </button>
-                        {!posted && (
-                          <button
-                            type="button"
-                            className="mo-btn mo-btn-primary"
-                            style={{ padding: "6px 12px", fontSize: 12 }}
-                            disabled={
-                              ordersLoading ||
-                              selectedDates.length === 0 ||
-                              !selectedDates.every((d) => Boolean((dateTimes[d] || "").trim()))
-                            }
-                            onClick={() => void handlePlaceAllOrders([item.id])}
-                          >
-                            {ordersLoading ? "Listing..." : "Post Listing"}
-                          </button>
-                        )}
                         {posted && (
                           <button
                             type="button"
