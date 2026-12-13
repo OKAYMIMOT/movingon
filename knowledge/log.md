@@ -22,9 +22,12 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
     * Hidden the **MovingOn Auto-Poster Chrome Extension** card on mobile viewports (`< 720px`) via `.mo-desktop-only` while keeping it visible on desktop.
   * **Live Unlist / Unlist All Cross-Device Sync (`web/app/portal/page.tsx`)**:
     * Made `remoteListings` from Postgres the source of truth in the 2.5s sync poller so clicking **Unlist** or **Unlist All Posts** on desktop immediately clears those listings and resets `ordersPlaced` on mobile.
+  * **Camera Deduplication & Mobile Title Input Fixes (`web/app/portal/page.tsx`, `web/app/api/identify/route.ts`)**:
+    * Tightened `findMatchingItemIndex` subset matching from `minLen >= 1` to `minLen >= 2` and visual crop diff threshold from `< 22` to `< 12` (plus clarified the `/api/identify` prompt) so distinct items in the same category (e.g., vintage studio lights vs. an existing lamp) register as new items instead of merging as a `"Better photo"`.
+    * Added `onKeyDown` / `onKeyUp` spacebar propagation guards on the inline listing title `<input>` so pressing Space on mobile/desktop no longer toggles `<details>` (**View Listing**).
   * **PRD Persona & Story (`docs/PRD_PERSONA.md`, `docs/PRD_PERSONA_STORY.md`)**:
-    * Created the MovingOn PRD Persona (**Sarah Jenkins**) and end-to-end 3-act PRD Persona Story.
-* **Commits**: `ca425ac`..`e8fb7eb` (pushed to `main`, deployed on Vercel & Render).
+    * Created the MovingOn PRD Persona (**Sarah Jenkins**) and end-to-end 3-act PRD Persona Story and uploaded both to the MovingOn NotebookLM notebook.
+* **Commits**: `ca425ac`..`c026e97` (pushed to `main`, deployed on Vercel & Render).
 * **Verified**: `npx tsc --noEmit` (0 errors), `pytest tests/test_auth.py tests/test_properties.py tests/test_inventory.py` (all passed), live phone-to-desktop sync verified working for photos, calendar dates, times, titles, and prices.
 
 ## 2026-12-11 - Live AI Seller Perfection, Full Batch Publishing Fix, Photo Retention & Page 3 Refresh Persistence
