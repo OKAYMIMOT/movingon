@@ -13,6 +13,14 @@
   let lastUnreadClickAt = 0;
   let lastScanRowCount = 0;
   let lastContextPullAt = 0;
+  let lastUserActivityAt = Date.now();
+
+  const markUserActivity = () => {
+    lastUserActivityAt = Date.now();
+  };
+  window.addEventListener("mousemove", markUserActivity, { passive: true });
+  window.addEventListener("mousedown", markUserActivity, { passive: true });
+  window.addEventListener("keydown", markUserActivity, { passive: true });
 
   function log(...args) {
     console.log("[MovingOn AI Seller]", ...args);
@@ -235,7 +243,7 @@
         const r = el.getBoundingClientRect();
         if (r.bottom > composerTop - 4) continue;
         if (!allowScrolledAbove && r.top < mainRect.top + 50) continue;
-        if (r.width > mainRect.width * 0.85) continue;
+        if (r.width > mainRect.width * 0.95) continue;
 
         const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
         if (isNoiseText(txt)) continue;
@@ -248,14 +256,21 @@
         const distFromLeft = r.left - mainRect.left;
         const distFromRight = mainRect.right - r.right;
         const isColoredOutgoing = hasSellerBubbleColor(el);
+        const isStronglyRightAligned =
+          distFromLeft > mainRect.width * 0.35 && distFromRight < distFromLeft - 24;
 
         let role;
-        if (isKnownSellerText || isColoredOutgoing) {
-          role = "seller";
-        } else if (distFromRight < distFromLeft) {
+        if (isKnownSellerText || isColoredOutgoing || isStronglyRightAligned) {
           role = "seller";
         } else {
-          if (distFromLeft > mainRect.width * 0.45) {
+          // Skip centered system banners / notices that sit far from both edges
+          if (
+            distFromLeft > mainRect.width * 0.35 &&
+            Math.abs(distFromLeft - distFromRight) < 24
+          ) {
+            continue;
+          }
+          if (distFromLeft > mainRect.width * 0.48) {
             continue;
           }
           role = "buyer";
@@ -292,7 +307,9 @@
     }
 
     const headerSig = containerText.slice(0, 80).replace(/\s+/g, " ").trim();
-    const threadKey = `${window.location.pathname}::${headerSig}::${lastMsg.text}`;
+    const prevMsg = messages.length >= 2 ? messages[messages.length - 2] : null;
+    const prevSig = prevMsg ? `${prevMsg.role}:${prevMsg.text.slice(0, 40)}` : "start";
+    const threadKey = `${window.location.pathname}::${headerSig}::n${messages.length}::${prevSig}::${lastMsg.text}`;
     return {
       messages,
       latestIncoming: { text: lastMsg.text, threadKey },
@@ -501,9 +518,10 @@
           row = row.parentElement;
         }
         if (!row || row === document.body) return;
+        if (row.closest('[role="navigation"]')) return;
         if (popupBoxes.some((pb) => pb.contains(row))) return;
         const rr = row.getBoundingClientRect();
-        if (rr.left < 200 || rr.top < 55) return;
+        if (rr.top < 50) return;
         if (seenRows.has(row)) {
           if (isDot) row._movingonHasDot = true;
           return;
@@ -517,9 +535,10 @@
       // Pass A: Find every visible blue unread dot directly on the page (bulletproof on /marketplace/inbox)
       const allSmallNodes = document.querySelectorAll("div, span");
       for (const n of allSmallNodes) {
+        if (n.closest('[role="navigation"]')) continue;
         if (popupBoxes.some((pb) => pb.contains(n))) continue;
         const r = n.getBoundingClientRect();
-        if (r.left < 220 || r.top < 60) continue;
+        if (r.top < 55) continue;
         if (r.width >= 5 && r.width <= 15 && r.height >= 5 && r.height <= 15) {
           const bg = window.getComputedStyle(n).backgroundColor || "";
           const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
@@ -548,9 +567,10 @@
         ) {
           const el = textNode.parentElement;
           if (!el || !isVisible(el)) continue;
+          if (el.closest('[role="navigation"]')) continue;
           if (popupBoxes.some((pb) => pb.contains(el))) continue;
           const r = el.getBoundingClientRect();
-          if (r.left < 220 || r.top < 60) continue;
+          if (r.top < 55) continue;
           addRowFromNode(el, false);
         }
       }
@@ -692,7 +712,23 @@
     document.execCommand("insertText", false, replyText);
     await sleep(300);
 
-    const landedText = (composer.textContent || "").replace(/\s+/g, " ").trim();
+    let landedText = (composer.textContent || "").replace(/\s+/g, " ").trim();
+    // Fallback for unfocused/background tabs where isolated-world execCommand returns false:
+    // use MAIN-world Lexical beforeinput / paste insertion via background.js
+    if (!landedText) {
+      try {
+        await new Promise((resolve) => {
+          chrome.runtime.sendMessage(
+            { type: "INSERT_MESSENGER_TEXT", text: replyText },
+            resolve
+          );
+        });
+        await sleep(300);
+        landedText = (composer.textContent || "").replace(/\s+/g, " ").trim();
+      } catch {
+        // ignore
+      }
+    }
     log("Text in composer before send:", landedText);
     if (!landedText) {
       return false;
@@ -711,7 +747,7 @@
       await new Promise((resolve) => {
         chrome.runtime.sendMessage({ type: "CLICK_MESSENGER_SEND" }, resolve);
       });
-      await sleep(450);
+      await sleep(500);
     } catch {
       // fallback below
     }
@@ -724,7 +760,11 @@
       ).filter((el) => {
         if (!isVisible(el)) return false;
         const r = el.getBoundingClientRect();
-        return Math.abs(r.top - composerRect.top) < 60 && r.left >= composerRect.right - 25;
+        return (
+          r.top >= composerRect.top - 40 &&
+          r.bottom <= composerRect.bottom + 40 &&
+          r.left >= composerRect.right - 35
+        );
       });
       const sendBtn =
         allButtons.find((el) => {
@@ -758,15 +798,20 @@
       }
     }
 
+    // Wait up to 1.2s for Lexical to finish committing and clearing the composer
+    for (let i = 0; i < 6; i++) {
+      if ((composer.textContent || "").trim().length === 0) break;
+      await sleep(200);
+    }
+
     const cleared = (composer.textContent || "").trim().length === 0;
     log("Message sent (composer cleared):", cleared);
     return cleared;
   }
 
-  async function executeReplyNow(threadPath) {
+  async function executeReplyNow(threadPath, expectedThreadKey = null) {
     if (isReplying) return;
     if (typeof chrome === "undefined" || !chrome.runtime?.id) return;
-    if (getActiveThreadKey(findComposer()) !== threadPath) return;
 
     let storage;
     try {
@@ -804,6 +849,10 @@
       showPill("MovingOn AI Seller: Watching inbox");
       return;
     }
+    if (expectedThreadKey && latestIncoming.threadKey !== expectedThreadKey) {
+      return;
+    }
+    const liveThreadPath = getActiveThreadKey(composer) || threadPath;
 
     if (
       repliedKeys.has(latestIncoming.threadKey) ||
@@ -861,7 +910,7 @@
         log("Got reply from API:", rawReply);
         const sent = await sendReplyInMessenger(rawReply);
         if (sent) {
-          lastReplySentByThread.set(threadPath, Date.now());
+          lastReplySentByThread.set(liveThreadPath, Date.now());
           repliedKeys.add(latestIncoming.threadKey);
           const nReply = normText(rawReply);
           sentReplyTexts.add(nReply);
@@ -872,7 +921,7 @@
             movingon_sent_texts: nextSent,
           });
           showPill("MovingOn AI Seller: ✓ Replied to buyer", true);
-          checkedThreads.set(threadPath, Date.now());
+          checkedThreads.set(liveThreadPath, Date.now());
           setTimeout(() => {
             closeOpenChatPopup();
             setTimeout(() => void checkAndReply(), 700);
@@ -943,6 +992,10 @@
         });
       }
       return;
+    } else if (Date.now() - lastContextPullAt > 180_000) {
+      // Periodically refresh listings & pickup dates in the background every 3 minutes
+      lastContextPullAt = Date.now();
+      chrome.runtime.sendMessage({ type: "PULL_AI_SELLER_CONTEXT" }, () => {});
     }
     const savedKeys = Array.isArray(storage?.movingon_replied_keys)
       ? storage.movingon_replied_keys
@@ -1003,11 +1056,19 @@
     const lastFail = failedAttempts.get(latestIncoming.threadKey) || 0;
     if (Date.now() - lastFail < 20000) return;
 
-    // Schedule ~30-second natural human delay before replying
+    // Schedule ~8-12 second natural human delay before replying
     if (
       pendingReply &&
       pendingReply.threadKey === latestIncoming.threadKey
     ) {
+      if (Date.now() >= pendingReply.fireAt) {
+        clearTimeout(pendingReply.timerId);
+        const duePath = pendingReply.threadPath;
+        const dueKey = pendingReply.threadKey;
+        pendingReply = null;
+        await executeReplyNow(duePath, dueKey);
+        return;
+      }
       const secsLeft = Math.max(
         1,
         Math.ceil((pendingReply.fireAt - Date.now()) / 1000)
@@ -1023,17 +1084,18 @@
 
     const delayMs = 8000 + Math.floor(Math.random() * 4000); // 8–12 seconds
     const fireAt = Date.now() + delayMs;
+    const scheduledKey = latestIncoming.threadKey;
     log(`New buyer message detected. Scheduling reply in ${Math.round(delayMs / 1000)}s:`, latestIncoming.text);
     showPill(`MovingOn AI Seller: Replying in ${Math.round(delayMs / 1000)}s...`);
 
     const timerId = setTimeout(() => {
       pendingReply = null;
-      void executeReplyNow(threadPath);
+      void executeReplyNow(threadPath, scheduledKey);
     }, delayMs);
 
     pendingReply = {
       threadPath,
-      threadKey: latestIncoming.threadKey,
+      threadKey: scheduledKey,
       buyerText: latestIncoming.text,
       fireAt,
       timerId,
@@ -1041,9 +1103,17 @@
   }
 
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
-    chrome.runtime.onMessage.addListener((msg) => {
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg?.type === "PING_AI_SELLER_CHECK") {
         void checkAndReply();
+        sendResponse({
+          ok: true,
+          busy: Boolean(isReplying || pendingReply),
+          isMarketplaceInbox: window.location.pathname.startsWith("/marketplace/inbox"),
+          hasOpenPopup: Boolean(findComposer()),
+          idleMs: Date.now() - lastUserActivityAt,
+        });
+        return true;
       }
     });
   }

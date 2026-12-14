@@ -89,9 +89,10 @@ function clearWatchdog() {
 // Keep a periodic 1-minute alarm to ping open Facebook Messages / Marketplace Inbox tabs
 chrome.alarms.create("movingon_inbox_poll", { periodInMinutes: 1 });
 
-// Re-inject bridge.js into already-open MovingOn tabs whenever the extension reloads
-// so Post All Listings and Unlist All Posts never disconnect after a reload
-chrome.runtime.onInstalled.addListener(() => {
+const lastInboxReloadByTab = new Map();
+
+function reinjectContentScripts() {
+  // Re-inject bridge.js into already-open MovingOn tabs
   chrome.tabs.query(
     {
       url: [
@@ -111,6 +112,38 @@ chrome.runtime.onInstalled.addListener(() => {
       }
     }
   );
+  // Re-inject messenger_responder.js into already-open Facebook / Messenger tabs
+  // so the 24/7 AI Seller never disconnects after an extension reload or browser restart
+  chrome.tabs.query(
+    {
+      url: [
+        "https://www.facebook.com/messages/*",
+        "https://www.facebook.com/marketplace/inbox*",
+        "https://www.messenger.com/*",
+      ],
+    },
+    (tabs) => {
+      for (const tab of tabs || []) {
+        if (!tab.id) continue;
+        chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
+        if (!tab.discarded) {
+          chrome.scripting
+            .executeScript({ target: { tabId: tab.id }, files: ["messenger_responder.js"] })
+            .catch(() => {});
+        }
+      }
+    }
+  );
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.alarms.create("movingon_inbox_poll", { periodInMinutes: 1 });
+  reinjectContentScripts();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  chrome.alarms.create("movingon_inbox_poll", { periodInMinutes: 1 });
+  reinjectContentScripts();
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -126,12 +159,45 @@ chrome.alarms.onAlarm.addListener((alarm) => {
           ],
         },
         (tabs) => {
+          const now = Date.now();
           for (const tab of tabs || []) {
-            if (tab.id) {
-              chrome.tabs
-                .sendMessage(tab.id, { type: "PING_AI_SELLER_CHECK" })
-                .catch(() => {});
+            if (!tab.id) continue;
+            // Prevent Chrome Memory Saver from discarding/freezing the 24/7 AI Seller tab
+            chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
+            if (tab.discarded) {
+              lastInboxReloadByTab.set(tab.id, now);
+              chrome.tabs.reload(tab.id).catch(() => {});
+              continue;
             }
+            chrome.tabs
+              .sendMessage(tab.id, { type: "PING_AI_SELLER_CHECK" })
+              .then((resp) => {
+                // Facebook's /marketplace/inbox list does not always live-update new buyer threads
+                // while sitting idle. Soft-reload every 2 minutes when idle & no popup is open.
+                const isMarketplaceInbox = Boolean(
+                  resp?.isMarketplaceInbox ||
+                    (tab.url && tab.url.includes("/marketplace/inbox"))
+                );
+                if (
+                  isMarketplaceInbox &&
+                  resp?.ok &&
+                  !resp.busy &&
+                  !resp.hasOpenPopup &&
+                  (resp.idleMs == null || resp.idleMs >= 60_000)
+                ) {
+                  const lastReload = lastInboxReloadByTab.get(tab.id) || 0;
+                  if (now - lastReload >= 120_000) {
+                    lastInboxReloadByTab.set(tab.id, now);
+                    chrome.tabs.reload(tab.id).catch(() => {});
+                  }
+                }
+              })
+              .catch(() => {
+                // Content script disconnected or missing -> auto-reinject without user refresh
+                chrome.scripting
+                  .executeScript({ target: { tabId: tab.id }, files: ["messenger_responder.js"] })
+                  .catch(() => {});
+              });
           }
         }
       );
@@ -392,21 +458,37 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }));
     // Respond immediately so the MovingOn portal never hits an ACK timeout during MV3 wake-up
     sendResponse({ ok: true, count: listings.length });
-    chrome.storage.local.set({
-      movingon_last_batch_count: listings.length,
-      movingon_last_batch_at: batchTs,
-      movingon_ai_seller_context: {
-        listings: listings.map((l) => ({
-          title: l.title,
-          price: l.price,
-          condition: l.condition || "good",
-          description: l.description || "",
-        })),
-        selectedDates: Array.isArray(msg.selectedDates) ? msg.selectedDates : [],
-        dateTimes: msg.dateTimes && typeof msg.dateTimes === "object" ? msg.dateTimes : {},
-        propertyAddress: typeof msg.propertyAddress === "string" ? msg.propertyAddress : "",
-        updatedAt: batchTs,
-      },
+    chrome.storage.local.get("movingon_ai_seller_context", (prevRes) => {
+      const prev = prevRes?.movingon_ai_seller_context || {};
+      const nextDates =
+        Array.isArray(msg.selectedDates) && msg.selectedDates.length > 0
+          ? msg.selectedDates
+          : prev.selectedDates || [];
+      const nextDateTimes =
+        msg.dateTimes && Object.keys(msg.dateTimes).length > 0
+          ? msg.dateTimes
+          : prev.dateTimes || {};
+      const nextAddress =
+        typeof msg.propertyAddress === "string" && msg.propertyAddress.trim()
+          ? msg.propertyAddress.trim()
+          : prev.propertyAddress || "";
+      chrome.storage.local.set({
+        movingon_last_batch_count: listings.length,
+        movingon_last_batch_at: batchTs,
+        movingon_ai_seller_context: {
+          listings: listings.map((l) => ({
+            title: l.title,
+            price: l.price,
+            condition: l.condition || "good",
+            description: l.description || "",
+          })),
+          selectedDates: nextDates,
+          dateTimes: nextDateTimes,
+          propertyAddress: nextAddress,
+          propertyId: prev.propertyId || null,
+          updatedAt: batchTs,
+        },
+      });
     });
     jobQueue = listings;
     startNextJob();
@@ -608,6 +690,96 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "INSERT_MESSENGER_TEXT" && typeof msg.text === "string") {
+    const tabId = sender?.tab?.id;
+    if (!tabId) {
+      sendResponse({ ok: false });
+      return true;
+    }
+    chrome.scripting
+      .executeScript({
+        target: { tabId },
+        world: "MAIN",
+        args: [msg.text],
+        func: (replyText) => {
+          const isVis = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          };
+          const boxes = Array.from(
+            document.querySelectorAll(
+              'div[role="textbox"][contenteditable="true"], div[data-lexical-editor="true"][contenteditable="true"]'
+            )
+          ).filter((el) => {
+            if (!isVis(el)) return false;
+            const aria = (el.getAttribute("aria-label") || "").toLowerCase();
+            return !aria.includes("search");
+          });
+          const composer = boxes[boxes.length - 1];
+          if (!composer) return { ok: false, reason: "no-composer" };
+
+          composer.focus();
+          composer.click();
+          const sel = window.getSelection();
+          if (sel) {
+            const range = document.createRange();
+            range.selectNodeContents(composer);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+
+          if ((composer.textContent || "").trim().length > 0) {
+            try {
+              document.execCommand("selectAll", false, null);
+              document.execCommand("delete", false, null);
+            } catch {}
+          }
+
+          // Method 1: MAIN-world execCommand
+          try {
+            document.execCommand("insertText", false, replyText);
+          } catch {}
+
+          // Method 2: Lexical beforeinput event (works even in unfocused/background tabs)
+          if (!(composer.textContent || "").trim()) {
+            try {
+              composer.dispatchEvent(
+                new InputEvent("beforeinput", {
+                  inputType: "insertText",
+                  data: replyText,
+                  bubbles: true,
+                  cancelable: true,
+                  composed: true,
+                })
+              );
+            } catch {}
+          }
+
+          // Method 3: ClipboardEvent paste fallback (only if still empty)
+          if (!(composer.textContent || "").trim()) {
+            try {
+              const dt = new DataTransfer();
+              dt.setData("text/plain", replyText);
+              composer.dispatchEvent(
+                new ClipboardEvent("paste", {
+                  clipboardData: dt,
+                  bubbles: true,
+                  cancelable: true,
+                })
+              );
+            } catch {}
+          }
+
+          const landed = (composer.textContent || "").replace(/\s+/g, " ").trim();
+          return { ok: landed.length > 0, landed };
+        },
+      })
+      .then((results) => sendResponse(results?.[0]?.result || { ok: false }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
   if (msg?.type === "CLICK_MESSENGER_SEND") {
     const tabId = sender?.tab?.id;
     if (!tabId) {
@@ -642,7 +814,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           ).filter((el) => {
             if (!isVis(el)) return false;
             const r = el.getBoundingClientRect();
-            return Math.abs(r.top - cRect.top) < 60 && r.left >= cRect.right - 25;
+            return (
+              r.top >= cRect.top - 40 &&
+              r.bottom <= cRect.bottom + 40 &&
+              r.left >= cRect.right - 35
+            );
           });
 
           const sendBtn =
@@ -815,10 +991,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         ? extracted.token
         : (stored?.movingon_auth_token || "");
       let listings = extracted?.listings || [];
+      let selectedDates =
+        Array.isArray(extracted?.selectedDates) && extracted.selectedDates.length > 0
+          ? extracted.selectedDates
+          : stored?.movingon_ai_seller_context?.selectedDates || [];
+      let dateTimes =
+        extracted?.dateTimes && Object.keys(extracted.dateTimes).length > 0
+          ? extracted.dateTimes
+          : stored?.movingon_ai_seller_context?.dateTimes || {};
       let propertyAddress = extracted?.propertyAddress || stored?.movingon_ai_seller_context?.propertyAddress || "";
-      let propertyId = extracted?.propertyId || null;
+      let propertyId = extracted?.propertyId || stored?.movingon_ai_seller_context?.propertyId || null;
 
-      if (listings.length === 0 && token && token !== "demo-token") {
+      const needsRemoteListings = listings.length === 0;
+      const needsRemoteDates =
+        selectedDates.length === 0 ||
+        !selectedDates.some((d) => Boolean((dateTimes[d] || "").trim()));
+
+      if ((needsRemoteListings || needsRemoteDates) && token && token !== "demo-token") {
         try {
           if (!propertyId) {
             const pRes = await fetch("https://movingon-api.onrender.com/properties", {
@@ -832,7 +1021,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               }
             }
           }
-          if (propertyId) {
+          if (propertyId && needsRemoteListings) {
             const lRes = await fetch(`https://movingon-api.onrender.com/properties/${propertyId}/listings`, {
               headers: { Authorization: `Bearer ${token}` },
             });
@@ -850,6 +1039,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               }
             }
           }
+          if (propertyId && needsRemoteDates) {
+            const psRes = await fetch(`https://movingon-api.onrender.com/properties/${propertyId}/portal-state`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (psRes.ok) {
+              const psData = await psRes.json().catch(() => null);
+              const st = psData?.state;
+              if (st && typeof st === "object") {
+                if (Array.isArray(st.selectedDates) && st.selectedDates.length > 0) {
+                  selectedDates = st.selectedDates;
+                }
+                if (st.dateTimes && typeof st.dateTimes === "object" && Object.keys(st.dateTimes).length > 0) {
+                  dateTimes = st.dateTimes;
+                }
+              }
+            }
+          }
         } catch {
           // ignore network errors
         }
@@ -858,13 +1064,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const prev = stored?.movingon_ai_seller_context || {};
       const nextCtx = {
         listings: listings.length > 0 ? listings : (prev.listings || []),
-        selectedDates:
-          extracted?.selectedDates?.length > 0 ? extracted.selectedDates : (prev.selectedDates || []),
-        dateTimes:
-          extracted?.dateTimes && Object.keys(extracted.dateTimes).length > 0
-            ? extracted.dateTimes
-            : (prev.dateTimes || {}),
+        selectedDates: selectedDates.length > 0 ? selectedDates : (prev.selectedDates || []),
+        dateTimes: Object.keys(dateTimes).length > 0 ? dateTimes : (prev.dateTimes || {}),
         propertyAddress: propertyAddress || prev.propertyAddress || "",
+        propertyId: propertyId || prev.propertyId || null,
         updatedAt: Date.now(),
       };
       await chrome.storage.local.set({ movingon_ai_seller_context: nextCtx });
@@ -936,6 +1139,71 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     (async () => {
       let token = await getAuthToken(false);
+
+      // Hydrate pickup dates/times from backend portal-state if missing from payload
+      const hasDates = Array.isArray(payload.selectedDates) && payload.selectedDates.length > 0;
+      const hasTimes =
+        hasDates &&
+        payload.dateTimes &&
+        payload.selectedDates.some((d) => Boolean((payload.dateTimes[d] || "").trim()));
+      if ((!hasDates || !hasTimes) && token && token !== "demo-token") {
+        try {
+          const stored = await chrome.storage.local.get("movingon_ai_seller_context");
+          const prev = stored?.movingon_ai_seller_context || {};
+          let propId = prev.propertyId || null;
+          let propAddr = payload.propertyAddress || prev.propertyAddress || "";
+          if (!propId) {
+            const pRes = await fetch("https://movingon-api.onrender.com/properties", {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (pRes.ok) {
+              const props = await pRes.json().catch(() => []);
+              if (Array.isArray(props) && props.length > 0) {
+                propId = props[0].id;
+                if (!propAddr && props[0].address) propAddr = props[0].address;
+              }
+            }
+          }
+          if (propId) {
+            const psRes = await fetch(
+              `https://movingon-api.onrender.com/properties/${propId}/portal-state`,
+              { headers: { Authorization: `Bearer ${token}` } }
+            );
+            if (psRes.ok) {
+              const psData = await psRes.json().catch(() => null);
+              const st = psData?.state;
+              if (st && typeof st === "object") {
+                if (Array.isArray(st.selectedDates) && st.selectedDates.length > 0) {
+                  payload.selectedDates = st.selectedDates;
+                }
+                if (
+                  st.dateTimes &&
+                  typeof st.dateTimes === "object" &&
+                  Object.keys(st.dateTimes).length > 0
+                ) {
+                  payload.dateTimes = st.dateTimes;
+                }
+                if (propAddr && !payload.propertyAddress) {
+                  payload.propertyAddress = propAddr;
+                }
+                await chrome.storage.local.set({
+                  movingon_ai_seller_context: {
+                    ...prev,
+                    selectedDates: payload.selectedDates || prev.selectedDates || [],
+                    dateTimes: payload.dateTimes || prev.dateTimes || {},
+                    propertyAddress: payload.propertyAddress || prev.propertyAddress || "",
+                    propertyId: propId,
+                    updatedAt: Date.now(),
+                  },
+                });
+              }
+            }
+          }
+        } catch {
+          // ignore network errors and proceed with existing payload
+        }
+      }
+
       let { res, data } = await callReplyApi(token);
       if (res.status === 401) {
         const refreshed = await getAuthToken(true);
