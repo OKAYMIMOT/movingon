@@ -2879,13 +2879,23 @@ export default function PortalPage() {
     setError(null);
     setOrdersLoading(true);
     try {
+    const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
+      Promise.race([
+        promise,
+        new Promise<T>((_, reject) =>
+          window.setTimeout(() => reject(new Error("Request timed out")), ms)
+        ),
+      ]);
+
     // Ensure every sell item has completed studio photo enhancement & copy before posting
-    for (const it of sellItems) {
-      if (autoPrepStatus[it.id] !== "ready") {
-        autoPreparedIdsRef.current.add(it.id);
-        await autoPrepareSellItem(it);
-      }
-    }
+    await Promise.all(
+      sellItems.map(async (it) => {
+        if (autoPrepStatus[it.id] !== "ready") {
+          autoPreparedIdsRef.current.add(it.id);
+          await withTimeout(autoPrepareSellItem(it), 15000).catch(() => {});
+        }
+      })
+    );
     if (demoMode) {
       const generated: MarketplaceListing[] = sellItems.map((it, i) => ({
         id: Date.now() + i,
@@ -2923,43 +2933,48 @@ export default function PortalPage() {
       connectedMarketplaces.length > 0
         ? connectedMarketplaces
         : ["Facebook Marketplace"];
-    const postedListings: MarketplaceListing[] = [];
-    for (const it of sellItems) {
-      const polished = polishedListings[it.id];
-      const title = polished?.title || it.name;
-      const price = roundToNearest5(it.estimated_value ?? 100);
-      const description =
-        polished?.description || `${it.name} in ${it.condition} condition. ${price}$ firm, door pickup.`;
-      for (const platform of platforms) {
-        if (activeToken && activeProperty) {
-          try {
-            const draft = await createListing(activeToken, activeProperty.id, it.id, {
+    const postedListings = (
+      await Promise.all(
+        sellItems.flatMap((it, idx) => {
+          const polished = polishedListings[it.id];
+          const title = polished?.title || it.name;
+          const price = roundToNearest5(it.estimated_value ?? 100);
+          const description =
+            polished?.description || `${it.name} in ${it.condition} condition. ${price}$ firm, door pickup.`;
+          return platforms.map(async (platform, pIdx): Promise<MarketplaceListing> => {
+            if (activeToken && activeProperty) {
+              try {
+                const draft = await withTimeout(
+                  createListing(activeToken, activeProperty.id, it.id, {
+                    platform,
+                    title,
+                    description,
+                    price,
+                  }),
+                  8000
+                );
+                await withTimeout(publishListing(activeToken, activeProperty.id, draft.id), 8000);
+                return { ...draft, status: "published" };
+              } catch {
+                // Fall through and still post via Chrome extension + record published locally
+              }
+            }
+            return {
+              id: Date.now() + idx * platforms.length + pIdx + 1,
+              property_id: activeProperty?.id ?? 1,
+              item_id: it.id,
               platform,
               title,
               description,
               price,
-            });
-            await publishListing(activeToken, activeProperty.id, draft.id);
-            postedListings.push({ ...draft, status: "published" });
-            continue;
-          } catch {
-            // Fall through and still post via Chrome extension + record published locally
-          }
-        }
-        postedListings.push({
-          id: Date.now() + postedListings.length + 1,
-          property_id: activeProperty?.id ?? 1,
-          item_id: it.id,
-          platform,
-          title,
-          description,
-          price,
-          status: "published",
-          external_id: null,
-          external_url: null,
-        });
-      }
-    }
+              status: "published",
+              external_id: null,
+              external_url: null,
+            };
+          });
+        })
+      )
+    );
     // Deduplicate by platform + item_id so we never queue the same listing twice
     const seenPostKeys = new Set<string>();
     const uniquePostedListings = postedListings.filter((l) => {
