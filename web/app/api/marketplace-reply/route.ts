@@ -70,14 +70,51 @@ export async function POST(req: NextRequest) {
       : `available for pick up on ${datesText}`;
 
     const fullPickupAddress = (propertyAddress || "").trim();
-    // Town / general area for early inquiries before the buyer is serious & ready to pick up
+    // Extract the town / city name from the user's MovingOn property address
     const generalArea = (() => {
       if (!fullPickupAddress) return "local pickup";
       const parts = fullPickupAddress
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      return parts.length >= 2 ? parts[1] : "local pickup";
+      const stripStateZip = (s: string) =>
+        s
+          .replace(/\b[A-Z]{2}\s*\d{5}(?:-\d{4})?\b/i, "")
+          .replace(/\b\d{5}(?:-\d{4})?\b/, "")
+          .replace(
+            /\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b$/i,
+            ""
+          )
+          .trim();
+
+      if (parts.length === 1) {
+        const cleaned = stripStateZip(parts[0]);
+        return cleaned && !/^\d/.test(cleaned) ? cleaned : "local pickup";
+      }
+
+      const last = parts[parts.length - 1];
+      const lastIsStateOrZip =
+        /^(?:[A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/i.test(last) ||
+        /^\d{5}(?:-\d{4})?$/.test(last) ||
+        /^(?:usa|united states)$/i.test(last);
+
+      if (lastIsStateOrZip && parts.length >= 2) {
+        let idx = parts.length - 2;
+        if (/^(?:usa|united states)$/i.test(last) && idx >= 1) {
+          const prev = parts[idx];
+          if (
+            /^(?:[A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/i.test(prev) ||
+            /^\d{5}(?:-\d{4})?$/.test(prev)
+          ) {
+            idx -= 1;
+          }
+        }
+        const city = stripStateZip(parts[idx]);
+        if (city && !/^\d/.test(city)) return city;
+      }
+
+      const candidate = stripStateZip(parts[1]);
+      return candidate && !/^\d/.test(candidate) ? candidate : "local pickup";
     })();
 
     const prompt = `You are an automated seller assistant on Facebook Marketplace / eBay / Craigslist for MovingOn.
@@ -104,7 +141,7 @@ Write a very short, chill, nonchalant, human-sounding seller reply (1 short sent
 9. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, briefly decline and say the price is firm.
 10. Whenever discussing pickup, availability, or scheduling, phrase it like "It's ${availabilityPhrase}" (never say "I can do local pickup on"), without parentheses.
 11. Address & meet-up location rules:
-   - Before the buyer is clearly serious and willing to pick it up, NEVER share the street address — only give the town (${generalArea}) as the general area to meet up.
+   - If the buyer asks what area, town, city, or general location pickup is in (or before they are clearly serious and ready to head over), NEVER share the street address — give the town (${generalArea}), e.g. "Pickup is in ${generalArea}."
    - Once the buyer is serious and committed to picking up (for example, they agreed to buy/pick up or confirmed a pickup time) AND they ask for the meet-up location, address, where to go, or any variant of that (or say they are ready to head over / on their way), send them the full pickup address (${fullPickupAddress || generalArea}).
 12. If the buyer confirms one of the available pickup dates/times (and is not yet asking for the address or saying they are ready to head over right now), reply: "Sounds good, let me know when you are ready to head over and I will send the address."
 

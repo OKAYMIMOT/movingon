@@ -20,6 +20,52 @@ function safeSendMessage(payload, onResponse) {
   }
 }
 
+function syncMovingOnSessionToExtension() {
+  try {
+    const token = window.localStorage.getItem("movingon_auth_token") || "";
+    if (token && token !== "demo-token") {
+      safeSendMessage({ type: "SYNC_AUTH_TOKEN", token });
+    }
+    const publishedRaw = window.localStorage.getItem("movingon_published_listings");
+    const datesRaw = window.localStorage.getItem("movingon_selected_dates");
+    const dateTimesRaw = window.localStorage.getItem("movingon_date_times");
+    const propRaw = window.localStorage.getItem("movingon_active_property");
+    const published = publishedRaw ? JSON.parse(publishedRaw) : null;
+    const selectedDates = datesRaw ? JSON.parse(datesRaw) : null;
+    const dateTimes = dateTimesRaw ? JSON.parse(dateTimesRaw) : null;
+    const activeProp = propRaw ? JSON.parse(propRaw) : null;
+    const propertyAddress =
+      typeof activeProp?.address === "string" ? activeProp.address.trim() : "";
+    const hasListings = Array.isArray(published) && published.length > 0;
+    if (hasListings || propertyAddress || (Array.isArray(selectedDates) && selectedDates.length > 0)) {
+      safeSendMessage({
+        type: "SYNC_AI_SELLER_CONTEXT",
+        listings: hasListings
+          ? published
+              .map((l) => ({
+                title: l.title || l.name || "",
+                price: Number(l.price || l.estimated_value || 0),
+                condition: l.condition || "good",
+                description: l.description || "",
+              }))
+              .filter((l) => l.title)
+          : [],
+        selectedDates: Array.isArray(selectedDates) ? selectedDates : [],
+        dateTimes: dateTimes && typeof dateTimes === "object" ? dateTimes : {},
+        propertyAddress,
+      });
+    }
+  } catch {
+    // ignore storage parse errors
+  }
+}
+
+syncMovingOnSessionToExtension();
+window.addEventListener("storage", () => syncMovingOnSessionToExtension());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") syncMovingOnSessionToExtension();
+});
+
 window.addEventListener("message", (event) => {
   if (event.source !== window || event.origin !== window.location.origin || !event.data) return;
 
@@ -27,6 +73,7 @@ window.addEventListener("message", (event) => {
     if (typeof chrome !== "undefined" && chrome.runtime?.id) {
       document.documentElement.setAttribute("data-movingon-extension", "1.0.0");
       window.postMessage({ type: "MOVINGON_EXTENSION_READY", version: "1.0.0" }, window.location.origin);
+      syncMovingOnSessionToExtension();
     }
     return;
   }
@@ -52,6 +99,7 @@ window.addEventListener("message", (event) => {
   }
 
   if (event.data.type === "MOVINGON_POST_LISTINGS" && Array.isArray(event.data.listings)) {
+    syncMovingOnSessionToExtension();
     safeSendMessage(
       {
         type: "START_AUTO_POST_BATCH",

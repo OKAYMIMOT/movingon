@@ -7,9 +7,11 @@
   const sentReplyTexts = new Set();
   const failedAttempts = new Map();
   const lastReplySentByThread = new Map();
+  const checkedThreads = new Map(); // threadId -> timestamp last checked
   let pendingReply = null; // { threadPath, threadKey, buyerText, fireAt, timerId }
   let isReplying = false;
   let lastUnreadClickAt = 0;
+  let lastScanRowCount = 0;
 
   function log(...args) {
     console.log("[MovingOn AI Seller]", ...args);
@@ -17,6 +19,42 @@
 
   function normText(s) {
     return (s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  function findMatchingListing(text, listings) {
+    if (!Array.isArray(listings) || listings.length === 0) return null;
+    const hay = normText(text);
+    if (!hay) return null;
+    // Pass 1: exact normalized title substring
+    const exact = listings.find((l) => l?.title && hay.includes(normText(l.title)));
+    if (exact) return exact;
+    // Pass 2: significant word overlap (>= 60% of 3+ char words)
+    for (const l of listings) {
+      if (!l?.title) continue;
+      const words = normText(l.title)
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 3);
+      if (words.length === 0) continue;
+      const hits = words.filter((w) => hay.includes(w)).length;
+      if (hits / words.length >= 0.6) return l;
+    }
+    return null;
+  }
+
+  function isMarketplaceContextText(text) {
+    const hay = normText(text);
+    if (window.location.pathname.startsWith("/marketplace/inbox")) return true;
+    return (
+      hay.includes("marketplace") ||
+      hay.includes("view listing") ||
+      hay.includes("mark as pending") ||
+      hay.includes("mark as sold") ||
+      hay.includes("buyer is asking about") ||
+      hay.includes("you listed this") ||
+      hay.includes("is this still available") ||
+      hay.includes("is this available")
+    );
   }
 
   function isInboxPage() {
@@ -102,7 +140,7 @@
       return true;
     }
     if (
-      /^(view listing|view buyer|mark as sold|mark as pending|rate buyer|more options|buyer is asking about|you listed this|end-to-end encrypted|messages and calls are secured|create a plan|suggested replies|beware of common scams|watch out for fake emails|to help identify and reduce scams|learn more|message sent)/i.test(
+      /^(view listing|view buyer|mark as sold|mark as pending|rate buyer|more options|buyer is asking about|you listed this|end-to-end encrypted|messages and calls are secured|create a plan|suggested replies|send a quick response|tap a response to send|yes,\s*are you inter|in talks\.|sorry,\s*it'?s not av|beware of common scams|watch out for fake emails|to help identify and reduce scams|learn more|message sent)/i.test(
         txt
       ) ||
       /·\s*buyer$/i.test(txt)
@@ -181,56 +219,70 @@
     if (mainRect.width < 100) return { messages: [], latestIncoming: null, containerText: "" };
 
     const rawNodes = Array.from(main.querySelectorAll('div[dir="auto"]'));
-    const seenTexts = new Set();
-    const messages = [];
+    const extractFromNodes = (allowScrolledAbove) => {
+      const seen = new Set();
+      const out = [];
+      for (const el of rawNodes) {
+        if (!isVisible(el)) continue;
+        if (el.closest('[role="textbox"]')) continue;
+        if (el.closest('[role="button"]')) continue;
+        if (el.closest('[role="navigation"]')) continue;
+        if (el.closest('[role="complementary"]')) continue;
+        if (el.closest('a[role="link"]')) continue;
+        if (el.parentElement && el.parentElement.closest('div[dir="auto"]')) continue;
 
-    for (const el of rawNodes) {
-      if (!isVisible(el)) continue;
-      if (el.closest('[role="textbox"]')) continue;
-      if (el.closest('[role="button"]')) continue;
-      if (el.closest('[role="navigation"]')) continue;
-      if (el.closest('[role="complementary"]')) continue;
-      if (el.closest('a[role="link"]')) continue;
-      if (el.parentElement && el.parentElement.closest('div[dir="auto"]')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.bottom > composerTop - 4) continue;
+        if (!allowScrolledAbove && r.top < mainRect.top + 50) continue;
+        if (r.width > mainRect.width * 0.85) continue;
 
-      const r = el.getBoundingClientRect();
-      if (r.bottom > composerTop - 4) continue;
-      if (r.top < mainRect.top + 50) continue;
-      if (r.width > mainRect.width * 0.85) continue;
+        const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+        if (isNoiseText(txt)) continue;
 
-      const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (isNoiseText(txt)) continue;
+        const nTxt = normText(txt);
+        const isKnownSellerText =
+          sentReplyTexts.has(nTxt) ||
+          (Array.isArray(savedSentTexts) && savedSentTexts.includes(nTxt));
 
-      const nTxt = normText(txt);
-      const isKnownSellerText =
-        sentReplyTexts.has(nTxt) ||
-        (Array.isArray(savedSentTexts) && savedSentTexts.includes(nTxt));
+        const distFromLeft = r.left - mainRect.left;
+        const distFromRight = mainRect.right - r.right;
+        const isColoredOutgoing = hasSellerBubbleColor(el);
 
-      const distFromLeft = r.left - mainRect.left;
-      const distFromRight = mainRect.right - r.right;
-      const isColoredOutgoing = hasSellerBubbleColor(el);
-
-      let role;
-      if (isKnownSellerText || isColoredOutgoing) {
-        role = "seller";
-      } else if (distFromRight < distFromLeft) {
-        role = "seller";
-      } else {
-        if (distFromLeft > mainRect.width * 0.32) {
-          continue;
+        let role;
+        if (isKnownSellerText || isColoredOutgoing) {
+          role = "seller";
+        } else if (distFromRight < distFromLeft) {
+          role = "seller";
+        } else {
+          if (distFromLeft > mainRect.width * 0.45) {
+            continue;
+          }
+          role = "buyer";
         }
-        role = "buyer";
+
+        const sig = `${Math.round(r.top)}::${role}::${txt}`;
+        if (seen.has(sig)) continue;
+        seen.add(sig);
+
+        out.push({ role, text: txt, top: r.top });
       }
+      return out;
+    };
 
-      const sig = `${Math.round(r.top)}::${role}::${txt}`;
-      if (seenTexts.has(sig)) continue;
-      seenTexts.add(sig);
-
-      messages.push({ role, text: txt, top: r.top });
+    let messages = extractFromNodes(false);
+    // Facebook's "Send a quick response" card in Marketplace popups often pushes the buyer's
+    // message above mainRect.top + 50. Retry allowing scrolled-up messages inside the popup.
+    if (messages.length === 0) {
+      messages = extractFromNodes(true);
     }
 
     messages.sort((a, b) => a.top - b.top);
     const containerText = (main.textContent || "").toLowerCase();
+    // If Facebook shows "Send a quick response" with no visible seller reply yet, treat it as an
+    // unanswered availability inquiry so the AI seller still replies instead of stalling.
+    if (messages.length === 0 && containerText.includes("send a quick response")) {
+      messages.push({ role: "buyer", text: "Is this still available?", top: 0 });
+    }
     if (messages.length === 0) return { messages: [], latestIncoming: null, containerText };
 
     const lastMsg = messages[messages.length - 1];
@@ -247,32 +299,310 @@
     };
   }
 
-  function clickNextUnreadThread() {
-    const now = Date.now();
-    if (now - lastUnreadClickAt < 8000) return false;
+  function getFullPopupText(composer, fallbackText = "") {
+    if (!composer) return fallbackText;
+    let popup = findChatContainer(composer);
+    let cur = popup;
+    for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
+      if (cur.querySelector('[aria-label*="Close chat" i]')) {
+        popup = cur;
+        break;
+      }
+      cur = cur.parentElement;
+    }
+    const txt = (popup?.textContent || "").toLowerCase();
+    return txt || fallbackText;
+  }
 
-    const nav =
-      document.querySelector('div[role="navigation"]') ||
-      document.querySelector('div[aria-label*="Chats" i]') ||
-      document.querySelector('div[aria-label*="Marketplace" i]') ||
-      document.body;
+  function getActiveThreadKey(composer) {
+    const path = window.location.pathname;
+    if (!path.startsWith("/marketplace/inbox") || !composer) {
+      return path;
+    }
+    // Walk up to the full floating chat popup (including its header bar with the buyer's name)
+    let popup = findChatContainer(composer);
+    let cur = popup;
+    for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
+      if (cur.querySelector('[aria-label*="Close chat" i]')) {
+        popup = cur;
+        break;
+      }
+      cur = cur.parentElement;
+    }
+    if (!popup || popup === document.body) return path;
+    const header =
+      popup.querySelector("h1, h2, h3, h4, a[role='link'] span, span[dir='auto']")?.textContent ||
+      "";
+    const normHeader = normText(header).slice(0, 60);
+    return normHeader ? `${path}::${normHeader}` : path;
+  }
 
-    const candidates = Array.from(
-      nav.querySelectorAll(
-        'a[href*="/messages/t/"], a[href*="/marketplace/inbox"], div[role="row"], div[role="listitem"]'
+  function dispatchRealClickAt(x, y, fallbackEl) {
+    const target = document.elementFromPoint(x, y) || fallbackEl;
+    if (!target) return false;
+    const pointerOpts = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      clientX: x,
+      clientY: y,
+      button: 0,
+      buttons: 1,
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+    };
+    const mouseOpts = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      clientX: x,
+      clientY: y,
+      button: 0,
+      buttons: 1,
+    };
+    try {
+      target.dispatchEvent(new PointerEvent("pointerdown", pointerOpts));
+    } catch {
+      // ignore if PointerEvent unavailable
+    }
+    target.dispatchEvent(new MouseEvent("mousedown", mouseOpts));
+    try {
+      target.dispatchEvent(new PointerEvent("pointerup", { ...pointerOpts, buttons: 0 }));
+    } catch {
+      // ignore
+    }
+    target.dispatchEvent(new MouseEvent("mouseup", { ...mouseOpts, buttons: 0 }));
+    target.dispatchEvent(new MouseEvent("click", { ...mouseOpts, buttons: 0 }));
+    if (typeof target.click === "function") {
+      target.click();
+    }
+    return true;
+  }
+
+  function closeOpenChatPopup() {
+    if (!window.location.pathname.startsWith("/marketplace/inbox")) return false;
+    let closed = false;
+    const closeBtns = Array.from(
+      document.querySelectorAll(
+        '[aria-label*="Close chat" i], [aria-label*="Close tab" i], [aria-label="Close" i]'
       )
-    ).filter(isVisible);
+    ).filter((btn) => {
+      if (!isVisible(btn)) return false;
+      const r = btn.getBoundingClientRect();
+      // Floating chat popup lives in the right half of the viewport
+      return r.left > window.innerWidth * 0.45 && r.top > 50;
+    });
+    for (const btn of closeBtns) {
+      const r = btn.getBoundingClientRect();
+      dispatchRealClickAt(r.left + r.width / 2, r.top + r.height / 2, btn);
+      closed = true;
+    }
+    const composer = findComposer();
+    if (composer) {
+      try {
+        composer.focus();
+        composer.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            keyCode: 27,
+            which: 27,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        closed = true;
+      } catch {
+        // ignore
+      }
+    }
+    return closed;
+  }
+
+  function hasBlueUnreadDot(el) {
+    const nodes = el.querySelectorAll("div, span");
+    for (const n of nodes) {
+      const r = n.getBoundingClientRect();
+      if (r.width >= 4 && r.width <= 16 && r.height >= 4 && r.height <= 16) {
+        const bg = window.getComputedStyle(n).backgroundColor || "";
+        const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (m) {
+          const red = parseInt(m[1], 10);
+          const blue = parseInt(m[3], 10);
+          if (blue - red > 50) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function triggerClick(el, fallbackEl) {
+    const target = el || fallbackEl;
+    if (!target) return;
+    try {
+      target.scrollIntoView({ block: "center", behavior: "instant" });
+    } catch {
+      // ignore
+    }
+    const r = target.getBoundingClientRect();
+    if (r.width > 4 && r.height > 4) {
+      // Click slightly left-of-center on the row (where buyer name / item title text sits)
+      const x = Math.min(window.innerWidth - 10, Math.max(10, r.left + Math.min(r.width * 0.35, 180)));
+      const y = Math.min(window.innerHeight - 10, Math.max(10, r.top + r.height / 2));
+      dispatchRealClickAt(x, y, target);
+    } else {
+      target.click();
+    }
+  }
+
+  function clickNextThreadToCheck(listings = []) {
+    const now = Date.now();
+    if (now - lastUnreadClickAt < 4000) return false;
+    // Strictly only open/respond to items published by MovingOn
+    if (!Array.isArray(listings) || listings.length === 0) {
+      lastScanRowCount = 0;
+      return false;
+    }
+
+    const isMarketplaceInbox = window.location.pathname.startsWith("/marketplace/inbox");
+    let candidates = [];
+
+    if (isMarketplaceInbox) {
+      // Find any floating chat popup boxes so we don't scan inside them
+      const popupBoxes = Array.from(
+        document.querySelectorAll('[aria-label*="Close chat" i]')
+      )
+        .filter(isVisible)
+        .map((btn) => {
+          let p = btn.parentElement;
+          for (let i = 0; i < 8 && p && p !== document.body; i++) {
+            const r = p.getBoundingClientRect();
+            if (r.width >= 260 && r.width <= window.innerWidth * 0.55 && r.height >= 260) {
+              return p;
+            }
+            p = p.parentElement;
+          }
+          return null;
+        })
+        .filter(Boolean);
+
+      const seenRows = new Set();
+      const addRowFromNode = (node, isDot = false) => {
+        let row = node?.parentElement;
+        for (let i = 0; i < 10 && row && row !== document.body; i++) {
+          const r = row.getBoundingClientRect();
+          if (r.width >= 240 && r.height >= 48 && r.height <= 170) {
+            break;
+          }
+          row = row.parentElement;
+        }
+        if (!row || row === document.body) return;
+        if (popupBoxes.some((pb) => pb.contains(row))) return;
+        const rr = row.getBoundingClientRect();
+        if (rr.left < 200 || rr.top < 55) return;
+        if (seenRows.has(row)) {
+          if (isDot) row._movingonHasDot = true;
+          return;
+        }
+        seenRows.add(row);
+        row._movingonHasDot = isDot;
+        row._movingonClickTarget = row;
+        candidates.push(row);
+      };
+
+      // Pass A: Find every visible blue unread dot directly on the page (bulletproof on /marketplace/inbox)
+      const allSmallNodes = document.querySelectorAll("div, span");
+      for (const n of allSmallNodes) {
+        if (popupBoxes.some((pb) => pb.contains(n))) continue;
+        const r = n.getBoundingClientRect();
+        if (r.left < 220 || r.top < 60) continue;
+        if (r.width >= 5 && r.width <= 15 && r.height >= 5 && r.height <= 15) {
+          const bg = window.getComputedStyle(n).backgroundColor || "";
+          const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+          if (m) {
+            const red = parseInt(m[1], 10);
+            const blue = parseInt(m[3], 10);
+            if (blue - red > 50) {
+              addRowFromNode(n, true);
+            }
+          }
+        }
+      }
+
+      // Pass B: Walk all text nodes for "waiting for your response", "sent you a message", or "·"
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let textNode;
+      while ((textNode = walker.nextNode())) {
+        const raw = (textNode.nodeValue || "").replace(/\s+/g, " ").trim();
+        if (raw.length < 4 || raw.length > 200) continue;
+        const tl = raw.toLowerCase();
+        if (
+          raw.includes("·") ||
+          raw.includes("•") ||
+          tl.includes("waiting for your response") ||
+          tl.includes("sent you a message")
+        ) {
+          const el = textNode.parentElement;
+          if (!el || !isVisible(el)) continue;
+          if (popupBoxes.some((pb) => pb.contains(el))) continue;
+          const r = el.getBoundingClientRect();
+          if (r.left < 220 || r.top < 60) continue;
+          addRowFromNode(el, false);
+        }
+      }
+      log(`Marketplace inbox scan found ${candidates.length} rows`);
+    } else {
+      const navContainers = [
+        document.querySelector('div[aria-label*="Chats" i]'),
+        document.querySelector('div[aria-label*="Marketplace" i]'),
+        document.querySelector('div[role="grid"]'),
+        document.body,
+      ].filter(Boolean);
+
+      for (const container of navContainers) {
+        const found = Array.from(
+          container.querySelectorAll(
+            'a[href*="/messages/t/"], a[href*="/marketplace/inbox"], div[role="row"], div[role="listitem"]'
+          )
+        ).filter(isVisible);
+        if (found.length > 0) {
+          candidates = found;
+          break;
+        }
+      }
+    }
+
+    lastScanRowCount = candidates.length;
 
     for (const item of candidates) {
       const link =
         item.tagName === "A"
           ? item
           : item.querySelector('a[role="link"], div[role="button"]') || item;
+      const href = link.getAttribute("href") || "";
+      const normPath = (p) => {
+        try {
+          return new URL(p, window.location.origin).pathname.replace(/\/+$/, "");
+        } catch {
+          return (p || "").split("?")[0].replace(/\/+$/, "");
+        }
+      };
+      if (!isMarketplaceInbox && href && normPath(href) === normPath(window.location.pathname)) {
+        continue;
+      }
+
+      const rowText = (item.textContent || "").replace(/\s+/g, " ").trim();
       const aria = (
         item.getAttribute("aria-label") ||
         link.getAttribute("aria-label") ||
         ""
       ).toLowerCase();
+      const threadId = href || aria || rowText.slice(0, 80);
+      if (!threadId) continue;
+
       const hasUnreadAria =
         aria.includes("unread") ||
         Boolean(
@@ -281,36 +611,61 @@
           )
         );
 
-      let hasBoldText = false;
+      let boldSpanCount = 0;
       const spans = item.querySelectorAll("span");
       for (const s of spans) {
+        if (s.children.length > 0) continue;
         const weight = parseInt(
           window.getComputedStyle(s).fontWeight || "400",
           10
         );
         const t = (s.textContent || "").trim();
         if (weight >= 600 && t.length > 2 && !t.includes("Marketplace")) {
-          hasBoldText = true;
-          break;
+          boldSpanCount++;
         }
       }
+      // On Marketplace Inbox, EVERY row's title ("Name · Item") is bold even when read;
+      // unread rows have >= 2 bold text spans (title + preview) OR a blue unread dot.
+      const hasBoldText = isMarketplaceInbox ? boldSpanCount >= 2 : boldSpanCount >= 1;
 
-      if (hasUnreadAria || hasBoldText) {
-        const href = link.getAttribute("href") || "";
-        if (
-          href &&
-          window.location.pathname &&
-          href.includes(window.location.pathname)
-        ) {
-          continue;
+      const clickTarget = item._movingonClickTarget || link;
+      const hasUnreadDot = Boolean(item._movingonHasDot) || (isMarketplaceInbox ? hasBlueUnreadDot(item) : false);
+      const rowLower = rowText.toLowerCase();
+      const hasWaitingPrompt =
+        rowLower.includes("waiting for your response") ||
+        rowLower.includes("sent you a message about your listing");
+
+      const matchesListing = Boolean(findMatchingListing(rowText + " " + aria, listings));
+      const lastChecked = checkedThreads.get(threadId) || 0;
+
+      // Strictly only open threads that match a MovingOn-published listing
+      // (on /marketplace/inbox every row shows "Buyer · Listing Title"; on Messenger also allow
+      // clicking the Marketplace folder or a matching listing row, verified again once opened).
+      const allowedToOpen = isMarketplaceInbox
+        ? matchesListing
+        : matchesListing || aria.includes("marketplace") || rowLower.includes("marketplace");
+
+      if (!allowedToOpen) continue;
+
+      // Only open unread / waiting threads for MovingOn listings.
+      // Once all unread chats are answered, stop opening chats and wait for new messages.
+      if (hasUnreadAria || hasBoldText || hasUnreadDot || hasWaitingPrompt) {
+        if (now - lastChecked >= 45000) {
+          lastUnreadClickAt = now;
+          checkedThreads.set(threadId, now);
+          log("Opening unread MovingOn listing thread:", href || aria || rowText.slice(0, 40));
+          showPill(`MovingOn AI Seller: Opening ${rowText.slice(0, 24)}...`);
+          const hadPopup = closeOpenChatPopup();
+          if (hadPopup && isMarketplaceInbox) {
+            setTimeout(() => triggerClick(clickTarget, link), 450);
+          } else {
+            triggerClick(clickTarget, link);
+          }
+          return true;
         }
-        lastUnreadClickAt = now;
-        log("Opening unread thread:", href || aria || "row");
-        showPill("MovingOn AI Seller: Opening unread message...");
-        link.click();
-        return true;
       }
     }
+
     return false;
   }
 
@@ -410,7 +765,7 @@
   async function executeReplyNow(threadPath) {
     if (isReplying) return;
     if (typeof chrome === "undefined" || !chrome.runtime?.id) return;
-    if (window.location.pathname !== threadPath) return;
+    if (getActiveThreadKey(findComposer()) !== threadPath) return;
 
     let storage;
     try {
@@ -421,6 +776,7 @@
         "movingon_sent_texts",
       ]);
     } catch {
+      showPill("MovingOn AI Seller: Refresh page to reconnect");
       return;
     }
 
@@ -457,17 +813,17 @@
     }
 
     const ctx = storage?.movingon_ai_seller_context || {};
-    const pageText =
-      containerText ||
-      (document.querySelector('div[role="main"]')?.textContent || "").toLowerCase();
+    const pageText = getFullPopupText(
+      composer,
+      containerText || (document.querySelector('div[role="main"]')?.textContent || "").toLowerCase()
+    );
     const listings = Array.isArray(ctx?.listings) ? ctx.listings : [];
-    const matchedListing =
-      listings.find((l) => l.title && pageText.includes(l.title.toLowerCase())) ||
-      listings[0] || {
-        title: "Marketplace Item",
-        condition: "good",
-        price: 0,
-      };
+    const matchedListing = findMatchingListing(pageText, listings);
+    if (!matchedListing) {
+      log("Skipping non-MovingOn thread (no matching published listing)");
+      checkedThreads.set(threadPath, Date.now());
+      return;
+    }
 
     const history = messages
       .slice(0, -1)
@@ -515,6 +871,11 @@
             movingon_sent_texts: nextSent,
           });
           showPill("MovingOn AI Seller: ✓ Replied to buyer", true);
+          checkedThreads.set(threadPath, Date.now());
+          setTimeout(() => {
+            closeOpenChatPopup();
+            setTimeout(() => void checkAndReply(), 700);
+          }, 1500);
         } else {
           failedAttempts.set(latestIncoming.threadKey, Date.now());
           showPill("MovingOn AI Seller: Could not type in box");
@@ -522,7 +883,8 @@
       } else {
         log("API error:", resp?.error);
         failedAttempts.set(latestIncoming.threadKey, Date.now());
-        showPill("MovingOn AI Seller: API error");
+        const shortErr = String(resp?.error || "API error").replace(/^Error:\s*/i, "").slice(0, 48);
+        showPill(`MovingOn AI Seller: ${shortErr}`);
       }
     } catch (err) {
       log("Exception:", err);
@@ -545,10 +907,12 @@
     try {
       storage = await chrome.storage.local.get([
         "movingon_ai_seller_enabled",
+        "movingon_ai_seller_context",
         "movingon_replied_keys",
         "movingon_sent_texts",
       ]);
     } catch {
+      showPill("MovingOn AI Seller: Refresh page to reconnect");
       return;
     }
 
@@ -562,6 +926,13 @@
       return;
     }
 
+    const listings = Array.isArray(storage?.movingon_ai_seller_context?.listings)
+      ? storage.movingon_ai_seller_context.listings
+      : [];
+    if (listings.length === 0) {
+      showPill("MovingOn AI Seller: Open MovingOn tab to sync listings");
+      return;
+    }
     const savedKeys = Array.isArray(storage?.movingon_replied_keys)
       ? storage.movingon_replied_keys
       : [];
@@ -570,21 +941,33 @@
       : [];
 
     const composer = findComposer();
-    const { messages, latestIncoming } = composer
+    const { messages, latestIncoming, containerText } = composer
       ? extractConversation(composer, savedSentTexts)
-      : { messages: [], latestIncoming: null };
+      : { messages: [], latestIncoming: null, containerText: "" };
 
+    const threadPath = getActiveThreadKey(composer);
     if (!latestIncoming) {
-      if (pendingReply && pendingReply.threadPath === window.location.pathname) {
+      if (pendingReply && pendingReply.threadPath === threadPath) {
         clearTimeout(pendingReply.timerId);
         pendingReply = null;
       }
-      if (!clickNextUnreadThread()) {
+      checkedThreads.set(threadPath, Date.now());
+      if (!clickNextThreadToCheck(listings)) {
         const lastRole =
           messages.length > 0 ? messages[messages.length - 1].role : "none";
         showPill(
-          `MovingOn AI Seller: Watching (${messages.length} msgs, last: ${lastRole})`
+          `MovingOn AI Seller: Watching (${messages.length} msgs, last: ${lastRole} | ${lastScanRowCount} rows)`
         );
+      }
+      return;
+    }
+
+    // Strictly skip any chat that does NOT match a MovingOn-published listing
+    const fullPopupText = getFullPopupText(composer, containerText);
+    if (!findMatchingListing(fullPopupText, listings)) {
+      checkedThreads.set(threadPath, Date.now());
+      if (!clickNextThreadToCheck(listings)) {
+        showPill("MovingOn AI Seller: Watching MovingOn listings");
       }
       return;
     }
@@ -594,13 +977,13 @@
       savedKeys.includes(latestIncoming.threadKey)
     ) {
       repliedKeys.add(latestIncoming.threadKey);
-      if (!clickNextUnreadThread()) {
+      checkedThreads.set(threadPath, Date.now());
+      if (!clickNextThreadToCheck(listings)) {
         showPill("MovingOn AI Seller: Watching inbox");
       }
       return;
     }
 
-    const threadPath = window.location.pathname;
     const lastSentAt = lastReplySentByThread.get(threadPath) || 0;
     if (Date.now() - lastSentAt < 20000) {
       return;
@@ -627,7 +1010,7 @@
       pendingReply = null;
     }
 
-    const delayMs = 28000 + Math.floor(Math.random() * 5000); // 28–33 seconds
+    const delayMs = 8000 + Math.floor(Math.random() * 4000); // 8–12 seconds
     const fireAt = Date.now() + delayMs;
     log(`New buyer message detected. Scheduling reply in ${Math.round(delayMs / 1000)}s:`, latestIncoming.text);
     showPill(`MovingOn AI Seller: Replying in ${Math.round(delayMs / 1000)}s...`);

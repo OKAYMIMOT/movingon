@@ -694,20 +694,113 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "SYNC_AUTH_TOKEN" && typeof msg.token === "string" && msg.token.trim()) {
+    chrome.storage.local.set({ movingon_auth_token: msg.token.trim() });
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg?.type === "SYNC_AI_SELLER_CONTEXT" && Array.isArray(msg.listings)) {
+    chrome.storage.local.get("movingon_ai_seller_context", (res) => {
+      const prev = res?.movingon_ai_seller_context || {};
+      const mergedListings = msg.listings.length > 0 ? msg.listings : (prev.listings || []);
+      chrome.storage.local.set({
+        movingon_ai_seller_context: {
+          listings: mergedListings,
+          selectedDates:
+            Array.isArray(msg.selectedDates) && msg.selectedDates.length > 0
+              ? msg.selectedDates
+              : prev.selectedDates || [],
+          dateTimes:
+            msg.dateTimes && Object.keys(msg.dateTimes).length > 0
+              ? msg.dateTimes
+              : prev.dateTimes || {},
+          propertyAddress: msg.propertyAddress || prev.propertyAddress || "",
+          updatedAt: Date.now(),
+        },
+      });
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+
   if (msg?.type === "GENERATE_AI_SELLER_REPLY") {
     const payload = msg.payload || {};
-    fetch("https://movingon-nine.vercel.app/api/marketplace-reply", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data?.error || `HTTP ${res.status}`);
+
+    const readTokenFromMovingOnTab = () =>
+      new Promise((resolve) => {
+        chrome.tabs.query(
+          {
+            url: [
+              "https://movingon-nine.vercel.app/*",
+              "http://localhost:3000/*",
+              "http://localhost:3001/*",
+            ],
+          },
+          async (tabs) => {
+            for (const tab of tabs || []) {
+              if (!tab.id) continue;
+              try {
+                const results = await chrome.scripting.executeScript({
+                  target: { tabId: tab.id },
+                  func: () => window.localStorage.getItem("movingon_auth_token") || "",
+                });
+                const t = (results?.[0]?.result || "").trim();
+                if (t && t !== "demo-token") {
+                  chrome.storage.local.set({ movingon_auth_token: t });
+                  resolve(t);
+                  return;
+                }
+              } catch {
+                // ignore tab read errors
+              }
+            }
+            resolve("");
+          }
+        );
+      });
+
+    const getAuthToken = async (forceRefresh = false) => {
+      if (!forceRefresh) {
+        const stored = await chrome.storage.local.get("movingon_auth_token");
+        const t = (stored?.movingon_auth_token || "").trim();
+        if (t && t !== "demo-token") return t;
+      }
+      return await readTokenFromMovingOnTab();
+    };
+
+    const callReplyApi = async (token) => {
+      const headers = { "Content-Type": "application/json" };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch("https://movingon-nine.vercel.app/api/marketplace-reply", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    };
+
+    (async () => {
+      let token = await getAuthToken(false);
+      let { res, data } = await callReplyApi(token);
+      if (res.status === 401) {
+        const refreshed = await getAuthToken(true);
+        if (refreshed && refreshed !== token) {
+          token = refreshed;
+          ({ res, data } = await callReplyApi(token));
         }
-        return data;
-      })
+      }
+      if (!res.ok) {
+        if (res.status === 401) {
+          throw new Error("Auth required — open MovingOn tab & sign in");
+        }
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      return data;
+    })()
       .then((data) => {
         chrome.storage.local.get("movingon_ai_seller_stats", (s) => {
           const prev = s?.movingon_ai_seller_stats || {};
