@@ -16,9 +16,10 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
     * Rebuilt `/marketplace/inbox` scanning using direct blue-unread-dot detection + `TreeWalker` text matching (`"waiting for your response"`, `"sent you a message"`, `·`), real coordinate `PointerEvent` + `MouseEvent` clicks via `document.elementFromPoint(x, y)`, and reliable floating chat popup closing (`Close chat` button + `Escape` fallback).
     * Fixed `executeReplyNow()` aborting on `/marketplace/inbox` (`getActiveThreadKey` vs `window.location.pathname`), handled Facebook's `"Send a quick response"` card pushing buyer messages above the popup viewport, and wired automatic post-reply close → open next unread buyer looping.
     * Enforced strict **MovingOn-only listing matching** (never opens or replies to personal chats or non-MovingOn Marketplace items) and removed the already-read fallback sweep so the AI seller sits idle watching once all unread MovingOn chats are answered.
-  * **Pickup Town Extraction (`web/app/api/marketplace-reply/route.ts`)**:
+  * **Pickup Town Extraction & Exact Date/Time Hydration (`web/app/api/marketplace-reply/route.ts`, `extension/background.js`)**:
     * Upgraded `generalArea` parsing to cleanly extract the town/city from any US address format (with or without apartment numbers, commas, state, or ZIP) and reply with the town when asked for pickup area while keeping the full street address private until the buyer commits to heading over.
-* **Commits**: `d4ca3bd`, `6d005ce` (pushed to `main`, deployed on Vercel).
+    * Fixed AI Seller replying `"flexible upcoming dates"` by hydrating `selectedDates` and `dateTimes` from `GET /properties/{id}/portal-state` in `PULL_AI_SELLER_CONTEXT` and `GENERATE_AI_SELLER_REPLY`, preserving existing schedule context in `START_AUTO_POST_BATCH`, and preserving pickup time windows for 3+ dates in `/api/marketplace-reply` (removing the `"flexible upcoming dates"` fallback).
+* **Commits**: `d4ca3bd`, `6d005ce`, `9543368` (pushed to `main`, deployed on Vercel).
 * **Verified**: `node --check` on all extension scripts (0 errors), `npx tsc --noEmit` (0 errors), live Facebook Marketplace Inbox auto-opening, replying, and closing verified working.
 
 ## 2026-12-12 - Full Real-Time Cross-Device Sync, 30-Day Auth Sessions, AI Seller Address Rules & Mobile Cleanup
