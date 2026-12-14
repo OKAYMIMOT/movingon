@@ -41,6 +41,18 @@ type Step = "camera" | "review" | "schedule";
 
 export default function PortalPage() {
   const [token, setToken] = useState<string | null>(null);
+  const getApiAuthHeaders = (): Record<string, string> => {
+    const t =
+      (token && token !== "demo-token" ? token : null) ||
+      (typeof window !== "undefined"
+        ? window.localStorage.getItem("movingon_auth_token")
+        : null);
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (t && t !== "demo-token") {
+      headers.Authorization = `Bearer ${t}`;
+    }
+    return headers;
+  };
   const [demoMode, setDemoMode] = useState(false);
   const [isRegister, setIsRegister] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
@@ -1277,7 +1289,7 @@ export default function PortalPage() {
     try {
       const res = await fetch("/api/enhance-photo", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getApiAuthHeaders(),
         body: JSON.stringify({
           imageBase64: item.image_url,
           itemName: item.name,
@@ -1462,7 +1474,7 @@ export default function PortalPage() {
     try {
       const res = await fetch("/api/enhance-photo", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getApiAuthHeaders(),
         body: JSON.stringify({
           imageBase64: item.image_url,
           itemName: item.name,
@@ -1498,7 +1510,7 @@ export default function PortalPage() {
     try {
       const res = await fetch("/api/marketplace-listing", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getApiAuthHeaders(),
         body: JSON.stringify({
           itemName: item.name,
           category: item.category,
@@ -1570,7 +1582,7 @@ export default function PortalPage() {
 
       const res = await fetch("/api/marketplace-reply", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getApiAuthHeaders(),
         body: JSON.stringify({
           itemName: activeItem.name,
           condition: activeItem.condition,
@@ -1790,7 +1802,7 @@ export default function PortalPage() {
     try {
       const res = await fetch("/api/price-check", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getApiAuthHeaders(),
         body: JSON.stringify({
           imageBase64: srcImage,
           itemName: item.name,
@@ -2393,7 +2405,7 @@ export default function PortalPage() {
     try {
       const res = await fetch("/api/identify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getApiAuthHeaders(),
         signal: controller.signal,
         body: JSON.stringify({
           imageBase64,
@@ -4870,7 +4882,7 @@ export default function PortalPage() {
                         const donateItems = items.filter((i) => i.disposition === "donate");
                         await fetch("/api/harbor-light", {
                           method: "POST",
-                          headers: { "Content-Type": "application/json" },
+                          headers: getApiAuthHeaders(),
                           body: JSON.stringify({
                             propertyAddress: address,
                             sellerName: fullName,
