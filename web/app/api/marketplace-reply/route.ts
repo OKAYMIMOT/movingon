@@ -50,15 +50,24 @@ export async function POST(req: NextRequest) {
       return m ? `${m[1]}/${m[2]}` : iso.replace(/\/\d{4}$/, "");
     };
 
+    const sortedDates = [...selectedDates].sort();
+    const isManyDates = sortedDates.length >= 3;
+
     const datesText =
-      selectedDates.length > 0
-        ? selectedDates
-            .map((d) => {
-              const short = formatShortDate(d);
-              return dateTimes[d] ? `${short} from ${dateTimes[d]}` : short;
-            })
-            .join(", ")
+      sortedDates.length > 0
+        ? isManyDates
+          ? `${formatShortDate(sortedDates[0])}-${formatShortDate(sortedDates[sortedDates.length - 1])}`
+          : sortedDates
+              .map((d) => {
+                const short = formatShortDate(d);
+                return dateTimes[d] ? `${short} from ${dateTimes[d]}` : short;
+              })
+              .join(", ")
         : "flexible upcoming dates";
+
+    const availabilityPhrase = isManyDates
+      ? `available for pick up ${datesText}`
+      : `available for pick up on ${datesText}`;
 
     const fullPickupAddress = (propertyAddress || "").trim();
     // Town / general area for early inquiries before the buyer is serious & ready to pick up
@@ -93,7 +102,7 @@ Write a very short, chill, nonchalant, human-sounding seller reply (1 short sent
 7. Never spell out the word "dollars" — always write prices like ${roundedPrice}$ (number followed by $).
 8. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
 9. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, briefly decline and say the price is firm.
-10. Whenever discussing pickup, availability, or scheduling, phrase it like "It's available for pick up on ${datesText}" (never say "I can do local pickup on"), without parentheses.
+10. Whenever discussing pickup, availability, or scheduling, phrase it like "It's ${availabilityPhrase}" (never say "I can do local pickup on"), without parentheses.
 11. Address & meet-up location rules:
    - Before the buyer is clearly serious and willing to pick it up, NEVER share the street address — only give the town (${generalArea}) as the general area to meet up.
    - Once the buyer is serious and committed to picking up (for example, they agreed to buy/pick up or confirmed a pickup time) AND they ask for the meet-up location, address, where to go, or any variant of that (or say they are ready to head over / on their way), send them the full pickup address (${fullPickupAddress || generalArea}).
@@ -133,7 +142,7 @@ Return ONLY valid JSON (no markdown fences):
     return NextResponse.json({
       reply:
         parsed.reply ||
-        `Hey, it's available for pick up on ${datesText}.`,
+        `Hey, it's ${availabilityPhrase}.`,
       pickupConfirmed,
       confirmedDate: parsed.confirmedDate || null,
       notifications,
