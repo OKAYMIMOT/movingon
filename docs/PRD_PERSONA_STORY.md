@@ -25,9 +25,11 @@ Over coffee at her laptop, Sarah switches to **Step 2 (Review)**.
 
 ### Act 3: Set Availability, Auto-Post & Let AI Seller Handle Buyers (Schedule & Orders)
 On **Step 3 (Orders & Schedule)**, Sarah selects next Saturday and Sunday on the pickup calendar and sets her time windows (`10am–1pm` and `2pm–5pm`)—which stay synced between her laptop and phone.
-- On her desktop Chrome browser, she clicks **Post All Listings**. The MovingOn Auto-Poster Chrome Extension automatically publishes her Sell items to Facebook Marketplace with photos, prices, conditions, and descriptions.
-- Throughout the week, when buyers message *"Is this still available? Where are you located?"*, MovingOn's **AI Seller** replies naturally in Messenger:
-  - Early inquiries only get the town (*"Portland"*) and her available pickup windows—never the street address.
+- On her desktop Chrome browser, she clicks **Post All Listings**. The MovingOn Auto-Poster Chrome Extension automatically publishes her Sell items to Facebook Marketplace with photos, prices, conditions, and descriptions, and syncs her published listings, pickup schedule, and property address to the AI Seller automatically.
+- Overnight, eight buyers message her about the vintage camera and dining chairs. When Sarah opens her Facebook Marketplace Inbox the next morning, she doesn't have to click a single chat:
+  - MovingOn's **AI Seller** automatically scans the inbox for unread buyer threads matching **only** her MovingOn-published listings—strictly skipping her personal Messenger chats and any non-MovingOn items.
+  - One by one, it opens each unread buyer popup, reads their message (even past Facebook's quick-response cards), sends a short, natural reply, closes the popup, and moves to the next buyer until everyone is answered—then quietly waits for any new messages to arrive.
+  - When buyers ask *"Is this still available? What area is pickup in?"*, it replies with only the town extracted from her MovingOn property address (*"Pickup is in Portland."*) and her available pickup windows (formatted cleanly as a date range if she selected 3+ days)—never leaking the street address.
   - Lowball offers are politely declined because prices are firm.
   - When a serious buyer commits to Saturday at 11am, the AI Seller replies: *"Sounds good, let me know when you are ready to head over and I will send the address."*
   - Only when the buyer is ready to head over and asks for the address does the AI Seller send the full street address—and Sarah gets a pickup confirmation alert.
