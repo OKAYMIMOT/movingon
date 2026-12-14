@@ -724,6 +724,157 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "PULL_AI_SELLER_CONTEXT") {
+    (async () => {
+      const tabs = await chrome.tabs.query({
+        url: [
+          "https://movingon-nine.vercel.app/*",
+          "http://localhost:3000/*",
+          "http://localhost:3001/*",
+        ],
+      });
+      let extracted = null;
+      for (const tab of tabs || []) {
+        if (!tab.id) continue;
+        try {
+          const results = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: () => {
+              const seen = new Set();
+              const out = [];
+              const add = (title, price, condition, description) => {
+                const t = String(title || "").trim();
+                if (!t) return;
+                const k = t.toLowerCase();
+                if (seen.has(k)) return;
+                seen.add(k);
+                out.push({
+                  title: t,
+                  price: Number(price || 0),
+                  condition: condition || "good",
+                  description: description || "",
+                });
+              };
+              try {
+                const pub = JSON.parse(window.localStorage.getItem("movingon_published_listings") || "[]");
+                if (Array.isArray(pub)) {
+                  for (const l of pub) add(l?.title || l?.name, l?.price || l?.estimated_value, l?.condition, l?.description);
+                }
+              } catch {}
+              try {
+                const pol = JSON.parse(window.localStorage.getItem("movingon_polished_listings") || "{}");
+                if (pol && typeof pol === "object" && !Array.isArray(pol)) {
+                  for (const l of Object.values(pol)) add(l?.title || l?.name, l?.price || l?.estimated_value, l?.condition, l?.description);
+                }
+              } catch {}
+              if (out.length === 0) {
+                try {
+                  const saved = JSON.parse(window.localStorage.getItem("movingon_saved_items") || "[]");
+                  if (Array.isArray(saved)) {
+                    for (const it of saved) {
+                      if (it?.disposition && it.disposition !== "sell") continue;
+                      add(it?.name || it?.title, it?.estimated_value || it?.price, it?.condition, it?.description);
+                    }
+                  }
+                } catch {}
+              }
+              let selectedDates = [];
+              let dateTimes = {};
+              let activeProp = null;
+              try { selectedDates = JSON.parse(window.localStorage.getItem("movingon_selected_dates") || "[]"); } catch {}
+              try { dateTimes = JSON.parse(window.localStorage.getItem("movingon_date_times") || "{}"); } catch {}
+              try { activeProp = JSON.parse(window.localStorage.getItem("movingon_active_property") || "null"); } catch {}
+              const token = (window.localStorage.getItem("movingon_auth_token") || "").trim();
+              return {
+                token,
+                listings: out,
+                selectedDates: Array.isArray(selectedDates) ? selectedDates : [],
+                dateTimes: dateTimes && typeof dateTimes === "object" ? dateTimes : {},
+                propertyAddress: typeof activeProp?.address === "string" ? activeProp.address.trim() : "",
+                propertyId: activeProp?.id || null,
+              };
+            },
+          });
+          const r = results?.[0]?.result;
+          if (r && (r.listings?.length > 0 || r.token || r.propertyAddress)) {
+            extracted = r;
+            if (r.listings?.length > 0) break;
+          }
+        } catch {
+          // ignore tab read error
+        }
+      }
+
+      if (extracted?.token && extracted.token !== "demo-token") {
+        await chrome.storage.local.set({ movingon_auth_token: extracted.token });
+      }
+
+      // If tab localStorage had no listings yet, fetch them directly from MovingOn API using the auth token
+      const stored = await chrome.storage.local.get(["movingon_auth_token", "movingon_ai_seller_context"]);
+      const token = (extracted?.token && extracted.token !== "demo-token")
+        ? extracted.token
+        : (stored?.movingon_auth_token || "");
+      let listings = extracted?.listings || [];
+      let propertyAddress = extracted?.propertyAddress || stored?.movingon_ai_seller_context?.propertyAddress || "";
+      let propertyId = extracted?.propertyId || null;
+
+      if (listings.length === 0 && token && token !== "demo-token") {
+        try {
+          if (!propertyId) {
+            const pRes = await fetch("https://movingon-api.onrender.com/properties", {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (pRes.ok) {
+              const props = await pRes.json().catch(() => []);
+              if (Array.isArray(props) && props.length > 0) {
+                propertyId = props[0].id;
+                if (!propertyAddress && props[0].address) propertyAddress = props[0].address;
+              }
+            }
+          }
+          if (propertyId) {
+            const lRes = await fetch(`https://movingon-api.onrender.com/properties/${propertyId}/listings`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (lRes.ok) {
+              const remoteListings = await lRes.json().catch(() => []);
+              if (Array.isArray(remoteListings)) {
+                listings = remoteListings
+                  .filter((l) => l && l.status !== "unlisted" && l.status !== "deleted" && l.title)
+                  .map((l) => ({
+                    title: l.title,
+                    price: Number(l.price || 0),
+                    condition: "good",
+                    description: l.description || "",
+                  }));
+              }
+            }
+          }
+        } catch {
+          // ignore network errors
+        }
+      }
+
+      const prev = stored?.movingon_ai_seller_context || {};
+      const nextCtx = {
+        listings: listings.length > 0 ? listings : (prev.listings || []),
+        selectedDates:
+          extracted?.selectedDates?.length > 0 ? extracted.selectedDates : (prev.selectedDates || []),
+        dateTimes:
+          extracted?.dateTimes && Object.keys(extracted.dateTimes).length > 0
+            ? extracted.dateTimes
+            : (prev.dateTimes || {}),
+        propertyAddress: propertyAddress || prev.propertyAddress || "",
+        updatedAt: Date.now(),
+      };
+      await chrome.storage.local.set({ movingon_ai_seller_context: nextCtx });
+      sendResponse({ ok: true, count: nextCtx.listings.length });
+    })().catch((err) => {
+      sendResponse({ ok: false, error: err?.message || String(err) });
+    });
+    return true;
+  }
+
   if (msg?.type === "GENERATE_AI_SELLER_REPLY") {
     const payload = msg.payload || {};
 

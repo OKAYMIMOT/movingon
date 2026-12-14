@@ -20,51 +20,109 @@ function safeSendMessage(payload, onResponse) {
   }
 }
 
-function syncMovingOnSessionToExtension() {
+let lastSyncedFingerprint = "";
+
+function extractMovingOnListingsFromStorage() {
+  const seen = new Set();
+  const out = [];
+  const add = (title, price, condition, description) => {
+    const t = String(title || "").trim();
+    if (!t) return;
+    const key = t.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      title: t,
+      price: Number(price || 0),
+      condition: condition || "good",
+      description: description || "",
+    });
+  };
+
   try {
-    const token = window.localStorage.getItem("movingon_auth_token") || "";
+    const published = JSON.parse(window.localStorage.getItem("movingon_published_listings") || "[]");
+    if (Array.isArray(published)) {
+      for (const l of published) {
+        add(l?.title || l?.name, l?.price || l?.estimated_value, l?.condition, l?.description);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const polished = JSON.parse(window.localStorage.getItem("movingon_polished_listings") || "{}");
+    if (polished && typeof polished === "object" && !Array.isArray(polished)) {
+      for (const l of Object.values(polished)) {
+        add(l?.title || l?.name, l?.price || l?.estimated_value, l?.condition, l?.description);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  if (out.length === 0) {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("movingon_saved_items") || "[]");
+      if (Array.isArray(saved)) {
+        for (const it of saved) {
+          if (it?.disposition && it.disposition !== "sell") continue;
+          add(it?.name || it?.title, it?.estimated_value || it?.price, it?.condition, it?.description);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return out;
+}
+
+function syncMovingOnSessionToExtension(force = false) {
+  try {
+    const token = (window.localStorage.getItem("movingon_auth_token") || "").trim();
     if (token && token !== "demo-token") {
       safeSendMessage({ type: "SYNC_AUTH_TOKEN", token });
     }
-    const publishedRaw = window.localStorage.getItem("movingon_published_listings");
+    const listings = extractMovingOnListingsFromStorage();
     const datesRaw = window.localStorage.getItem("movingon_selected_dates");
     const dateTimesRaw = window.localStorage.getItem("movingon_date_times");
     const propRaw = window.localStorage.getItem("movingon_active_property");
-    const published = publishedRaw ? JSON.parse(publishedRaw) : null;
-    const selectedDates = datesRaw ? JSON.parse(datesRaw) : null;
-    const dateTimes = dateTimesRaw ? JSON.parse(dateTimesRaw) : null;
+    const selectedDates = datesRaw ? JSON.parse(datesRaw) : [];
+    const dateTimes = dateTimesRaw ? JSON.parse(dateTimesRaw) : {};
     const activeProp = propRaw ? JSON.parse(propRaw) : null;
     const propertyAddress =
       typeof activeProp?.address === "string" ? activeProp.address.trim() : "";
-    const hasListings = Array.isArray(published) && published.length > 0;
-    if (hasListings || propertyAddress || (Array.isArray(selectedDates) && selectedDates.length > 0)) {
-      safeSendMessage({
-        type: "SYNC_AI_SELLER_CONTEXT",
-        listings: hasListings
-          ? published
-              .map((l) => ({
-                title: l.title || l.name || "",
-                price: Number(l.price || l.estimated_value || 0),
-                condition: l.condition || "good",
-                description: l.description || "",
-              }))
-              .filter((l) => l.title)
-          : [],
-        selectedDates: Array.isArray(selectedDates) ? selectedDates : [],
-        dateTimes: dateTimes && typeof dateTimes === "object" ? dateTimes : {},
-        propertyAddress,
-      });
+
+    const payload = {
+      type: "SYNC_AI_SELLER_CONTEXT",
+      listings,
+      selectedDates: Array.isArray(selectedDates) ? selectedDates : [],
+      dateTimes: dateTimes && typeof dateTimes === "object" ? dateTimes : {},
+      propertyAddress,
+      propertyId: activeProp?.id || null,
+    };
+
+    if (listings.length > 0 || propertyAddress || payload.selectedDates.length > 0) {
+      const fp = JSON.stringify(payload);
+      if (force || fp !== lastSyncedFingerprint) {
+        lastSyncedFingerprint = fp;
+        safeSendMessage(payload);
+      }
     }
   } catch {
     // ignore storage parse errors
   }
 }
 
-syncMovingOnSessionToExtension();
-window.addEventListener("storage", () => syncMovingOnSessionToExtension());
+syncMovingOnSessionToExtension(true);
+window.addEventListener("DOMContentLoaded", () => syncMovingOnSessionToExtension(true));
+window.addEventListener("load", () => syncMovingOnSessionToExtension(true));
+window.addEventListener("storage", () => syncMovingOnSessionToExtension(true));
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") syncMovingOnSessionToExtension();
+  if (document.visibilityState === "visible") syncMovingOnSessionToExtension(true);
 });
+setInterval(() => syncMovingOnSessionToExtension(false), 3000);
 
 window.addEventListener("message", (event) => {
   if (event.source !== window || event.origin !== window.location.origin || !event.data) return;

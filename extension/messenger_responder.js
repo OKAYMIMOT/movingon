@@ -12,6 +12,7 @@
   let isReplying = false;
   let lastUnreadClickAt = 0;
   let lastScanRowCount = 0;
+  let lastContextPullAt = 0;
 
   function log(...args) {
     console.log("[MovingOn AI Seller]", ...args);
@@ -930,7 +931,17 @@
       ? storage.movingon_ai_seller_context.listings
       : [];
     if (listings.length === 0) {
-      showPill("MovingOn AI Seller: Open MovingOn tab to sync listings");
+      if (Date.now() - lastContextPullAt > 8000) {
+        lastContextPullAt = Date.now();
+        showPill("MovingOn AI Seller: Syncing listings...");
+        chrome.runtime.sendMessage({ type: "PULL_AI_SELLER_CONTEXT" }, (resp) => {
+          if (resp?.count > 0) {
+            void checkAndReply();
+          } else {
+            showPill("MovingOn AI Seller: Open MovingOn tab to sync listings");
+          }
+        });
+      }
       return;
     }
     const savedKeys = Array.isArray(storage?.movingon_replied_keys)
