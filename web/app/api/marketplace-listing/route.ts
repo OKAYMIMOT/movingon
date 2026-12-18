@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cleanJsonText, generateStructuredJson } from "../../../lib/aiProvider";
+import { checkRateLimit } from "../../../lib/rateLimit";
+import { requireAuth } from "../../../lib/requireAuth";
 
 export async function POST(req: NextRequest) {
+  const limited = checkRateLimit(req, { route: "marketplace-listing", limit: 40 });
+  if (limited) return limited;
+  const unauth = await requireAuth(req);
+  if (unauth) return unauth;
+
   try {
     const {
       itemName,

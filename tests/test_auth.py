@@ -131,3 +131,73 @@ def test_role_based_access_control():
     )
     assert allowed.status_code == 200
     assert allowed.json()["status"] == "ok"
+
+
+def test_register_validation_rate_limit_and_turnstile(monkeypatch):
+    from app.config import settings
+    from app.routers import auth as auth_router
+
+    auth_router.reset_register_rate_limit()
+
+    # Invalid email rejected
+    bad_email = client.post(
+        "/auth/register",
+        json={"email": "not-an-email", "full_name": "Bad", "password": "password-123"},
+    )
+    assert bad_email.status_code == 400
+
+    # Short password rejected
+    short_pw = client.post(
+        "/auth/register",
+        json={"email": "short@example.com", "full_name": "Short", "password": "123"},
+    )
+    assert short_pw.status_code == 400
+
+    # Email normalized to lowercase on register & login
+    ok = client.post(
+        "/auth/register",
+        json={"email": "  MixedCase@Example.COM ", "full_name": "Mixed", "password": "password-123"},
+    )
+    assert ok.status_code == 201
+    assert ok.json()["email"] == "mixedcase@example.com"
+
+    # Rate limit enforced per IP
+    monkeypatch.setattr(settings, "register_rate_limit_per_hour", 2)
+    headers = {"x-forwarded-for": "203.0.113.42"}
+    assert client.post(
+        "/auth/register",
+        headers=headers,
+        json={"email": "rl1@example.com", "full_name": "RL1", "password": "password-123"},
+    ).status_code == 201
+    assert client.post(
+        "/auth/register",
+        headers=headers,
+        json={"email": "rl2@example.com", "full_name": "RL2", "password": "password-123"},
+    ).status_code == 201
+    blocked = client.post(
+        "/auth/register",
+        headers=headers,
+        json={"email": "rl3@example.com", "full_name": "RL3", "password": "password-123"},
+    )
+    assert blocked.status_code == 429
+
+    # Turnstile enforced when secret key is configured
+    auth_router.reset_register_rate_limit()
+    monkeypatch.setattr(settings, "turnstile_secret_key", "test-turnstile-secret")
+    missing_ts = client.post(
+        "/auth/register",
+        json={"email": "bot@example.com", "full_name": "Bot", "password": "password-123"},
+    )
+    assert missing_ts.status_code == 400
+    monkeypatch.setattr(auth_router, "_verify_turnstile_token", lambda token, ip: token == "valid-token")
+    valid_ts = client.post(
+        "/auth/register",
+        json={
+            "email": "human@example.com",
+            "full_name": "Human",
+            "password": "password-123",
+            "turnstile_token": "valid-token",
+        },
+    )
+    assert valid_ts.status_code == 201
+    auth_router.reset_register_rate_limit()

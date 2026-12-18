@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     stripe_secret_key: str | None = None
     stripe_webhook_secret: str | None = None
     stripe_flat_fee_cents: int = 49900
+    turnstile_secret_key: str | None = None
+    register_rate_limit_per_hour: int = 10
     ebay_oauth_token: str | None = None
     meta_graph_token: str | None = None
     sentry_dsn: str | None = None
