@@ -174,11 +174,18 @@
     return false;
   }
 
-  // Detect if an element sits inside a colored outgoing (seller) bubble (blue/purple/accent)
+  // Detect if an element sits inside an outgoing (seller) bubble:
+  // checks solid colored background, CSS gradient background (FB's purple/blue gradient),
+  // white text on dark/colored bubble, or right-aligned flex container.
   function hasSellerBubbleColor(el) {
     let cur = el;
-    for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
-      const bg = window.getComputedStyle(cur).backgroundColor || "";
+    for (let i = 0; i < 8 && cur && cur !== document.body; i++) {
+      const style = window.getComputedStyle(cur);
+      const bgImg = style.backgroundImage || "";
+      if (bgImg && bgImg !== "none" && bgImg.includes("gradient(")) {
+        return true;
+      }
+      const bg = style.backgroundColor || "";
       const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
       if (m) {
         const r = parseInt(m[1], 10);
@@ -189,12 +196,27 @@
           // Outgoing Messenger bubbles are saturated blue/purple/colored (not white or neutral gray)
           const maxC = Math.max(r, g, b);
           const minC = Math.min(r, g, b);
-          if (maxC - minC > 35) {
+          if (maxC - minC > 30) {
             return true;
           }
         }
       }
+      if (
+        style.justifyContent === "flex-end" ||
+        style.alignSelf === "flex-end" ||
+        style.flexDirection === "row-reverse"
+      ) {
+        return true;
+      }
       cur = cur.parentElement;
+    }
+    // Check if the message row has Facebook's "You sent" accessible label/heading
+    const row = el.closest('[role="row"], [role="listitem"], [data-scope="messages_table"]');
+    if (row) {
+      const heading = row.querySelector("h5, h4, span");
+      if (heading && /^you sent$/i.test((heading.textContent || "").trim())) {
+        return true;
+      }
     }
     return false;
   }
@@ -271,11 +293,11 @@
         const distFromLeft = r.left - mainRect.left;
         const distFromRight = mainRect.right - r.right;
         const isColoredOutgoing = hasSellerBubbleColor(el);
-        const isStronglyRightAligned =
-          distFromLeft > mainRect.width * 0.35 && distFromRight < distFromLeft - 24;
+        const isRightAligned =
+          distFromRight < distFromLeft - 14 && distFromLeft > mainRect.width * 0.16;
 
         let role;
-        if (isKnownSellerText || isColoredOutgoing || isStronglyRightAligned) {
+        if (isKnownSellerText || isColoredOutgoing || isRightAligned) {
           role = "seller";
         } else {
           // Skip centered system banners / notices that sit far from both edges
