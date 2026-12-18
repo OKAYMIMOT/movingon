@@ -50,34 +50,22 @@ export async function POST(req: NextRequest) {
       return m ? `${m[1]}/${m[2]}` : iso.replace(/\/\d{4}$/, "");
     };
 
-    const sortedDates = [...selectedDates].filter(Boolean).sort();
-    const isManyDates = sortedDates.length >= 3;
-
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const upcomingDates = [...selectedDates]
+      .filter((d) => Boolean(d) && d >= todayIso)
+      .sort();
+    const sortedDates = upcomingDates.length > 0 ? upcomingDates : [...selectedDates].filter(Boolean).sort();
     const cleanTime = (t?: string) => (t || "").replace(/[()]/g, "").trim();
-    const timesForDates = sortedDates.map((d) => cleanTime(dateTimes[d]));
-    const nonEmptyTimes = timesForDates.filter(Boolean);
-    const allSameTime =
-      nonEmptyTimes.length === sortedDates.length &&
-      new Set(nonEmptyTimes).size === 1;
 
-    const datesText =
-      sortedDates.length > 0
-        ? isManyDates && allSameTime
-          ? `${formatShortDate(sortedDates[0])}-${formatShortDate(sortedDates[sortedDates.length - 1])} from ${nonEmptyTimes[0]}`
-          : sortedDates
-              .map((d) => {
-                const short = formatShortDate(d);
-                const t = cleanTime(dateTimes[d]);
-                return t ? `${short} from ${t}` : short;
-              })
-              .join(", ")
-        : "";
-
-    const availabilityPhrase = datesText
-      ? isManyDates && allSameTime
-        ? `available for pick up ${datesText}`
-        : `available for pick up on ${datesText}`
-      : "";
+    // Only pass the next 5 upcoming dates to the LLM so it never dumps a wall of dates
+    const nextDates = sortedDates.slice(0, 5);
+    const datesText = nextDates
+      .map((d) => {
+        const short = formatShortDate(d);
+        const t = cleanTime(dateTimes[d]);
+        return t ? `${short} from ${t}` : short;
+      })
+      .join(", ");
 
     const fullPickupAddress = (propertyAddress || "").trim();
     // Extract the town / city name from the user's MovingOn property address
@@ -149,11 +137,11 @@ Write a very short, chill, nonchalant, human-sounding seller reply (1 short sent
 7. Never spell out the word "dollars" — always write prices like ${roundedPrice}$ (number followed by $).
 8. Do NOT repeat the price or condition if you already stated them earlier in the conversation. Only mention condition or price if the buyer asks about them.
 9. The price (${roundedPrice}$) is strictly FIRM on all items. If the buyer asks to go lower or makes a lower offer, briefly decline and say the price is firm.
-10. ${
-      availabilityPhrase
-        ? `Whenever discussing pickup, availability, or scheduling (including when the buyer asks when they can come by), always include the specific dates AND times: phrase it like "It's ${availabilityPhrase}" (never say "I can do local pickup on" or "flexible upcoming dates"), without parentheses.`
-        : `If the buyer asks when they can pick it up and no specific dates are listed above, ask what day and time works best for them (never say "flexible upcoming dates").`
-    }
+10. Pickup dates & times rules (CRITICAL — keep it realistic and natural):
+   - If the buyer ONLY asks "Is this still available?" (or similar general interest without asking about pickup times), DO NOT list any dates or times. Just confirm it's available and ask when works for them (e.g. "Hey, yep it's still available. When were you looking to pick it up?").
+   - ONLY share pickup dates/times when the buyer specifically asks when they can pick it up, asks your availability, or suggests a day/time.
+   - Even when they DO ask when they can pick it up, NEVER list more than 2-3 upcoming dates or a short range (e.g. "I'm free 12/18 or 12/19 from 9am-5pm." or "Most days this week from 9am-5pm work."). Never dump a long list of every date.
+   - If the buyer proposes a day/time that matches one of the seller's available windows, just confirm it without listing other dates.
 11. Address & meet-up location rules:
    - If the buyer asks what area, town, city, or general location pickup is in (or before they are clearly serious and ready to head over), NEVER share the street address — give the town (${generalArea}), e.g. "Pickup is in ${generalArea}."
    - Once the buyer is serious and committed to picking up (for example, they agreed to buy/pick up or confirmed a pickup time) AND they ask for the meet-up location, address, where to go, or any variant of that (or say they are ready to head over / on their way), send them the full pickup address (${fullPickupAddress || generalArea}).
@@ -193,9 +181,7 @@ Return ONLY valid JSON (no markdown fences):
     return NextResponse.json({
       reply:
         parsed.reply ||
-        (availabilityPhrase
-          ? `Hey, it's ${availabilityPhrase}.`
-          : "Hey, what day and time works best for you?"),
+        "Hey, yep it's still available. When were you looking to pick it up?",
       pickupConfirmed,
       confirmedDate: parsed.confirmedDate || null,
       notifications,
