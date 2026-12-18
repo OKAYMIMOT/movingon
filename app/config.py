@@ -25,11 +25,11 @@ class Settings(BaseSettings):
     stripe_secret_key: str | None = None
     stripe_webhook_secret: str | None = None
     stripe_flat_fee_cents: int = 49900
-    stripe_estate_pass_cents: int = 2900
+    stripe_estate_pass_cents: int = 5000
     app_web_url: str = "https://movingon-nine.vercel.app"
     turnstile_secret_key: str | None = None
     register_rate_limit_per_hour: int = 10
-    daily_free_ai_cap_cents: int = 500
+    daily_free_ai_cap_cents: int = 2000
     monthly_free_ai_cap_cents: int = 2000
     total_free_ai_cap_cents: int = 2000
     ebay_oauth_token: str | None = None

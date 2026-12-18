@@ -63,7 +63,7 @@ export async function consumeAiCredit(
           estatePassPriceCents:
             typeof detail.estate_pass_price_cents === "number"
               ? detail.estate_pass_price_cents
-              : 2900,
+              : 5000,
           action,
         },
         { status: 402 }

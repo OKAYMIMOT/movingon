@@ -55,25 +55,34 @@ def test_free_trial_credits_consume_and_block_at_zero():
     assert bal.status_code == 200
     data = bal.json()
     assert data["plan_tier"] == "free"
-    assert data["scans_remaining"] == 15
-    assert data["enhancements_remaining"] == 5
+    assert data["scans_remaining"] == 300
+    assert data["enhancements_remaining"] == 300
+    assert data["price_checks_remaining"] == 300
+    assert data["listings_remaining"] == 300
 
-    # Consume all 5 free photo enhancements
-    for expected_left in [4, 3, 2, 1, 0]:
+    # Set enhancements_remaining to 2 to test hitting 0 cleanly
+    with TestingSessionLocal() as db:
+        u = db.query(User).filter(User.email == "trial@example.com").first()
+        u.enhancements_remaining = 2
+        db.commit()
+
+    # Consume both enhancements
+    for expected_left in [1, 0]:
         resp = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
         assert resp.status_code == 200
         assert resp.json()["remaining"] == expected_left
         assert resp.json()["unlimited"] is False
 
-    # 6th enhancement is blocked with 402 Payment Required
+    # Next enhancement is blocked with 402 Payment Required
     blocked = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
     assert blocked.status_code == 402
     assert blocked.json()["detail"]["code"] == "CREDIT_LIMIT_REACHED"
+    assert blocked.json()["detail"]["estate_pass_price_cents"] == 5000
 
     # Usage events recorded in DB
     with TestingSessionLocal() as db:
         count = db.query(AiUsageEvent).filter(AiUsageEvent.action == "enhance_photo").count()
-        assert count == 5
+        assert count == 2
 
 
 def test_admin_and_beta_unlimited_bypass_credit_limits():
