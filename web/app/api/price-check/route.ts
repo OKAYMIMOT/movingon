@@ -1,16 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { consumeAiCredit } from "../../../lib/aiCredits";
 import { cleanJsonText } from "../../../lib/aiProvider";
+import { hashCacheKey, TtlLruCache, validateImagePayload } from "../../../lib/imageGuard";
 import { checkRateLimit } from "../../../lib/rateLimit";
 import { requireAuth } from "../../../lib/requireAuth";
+
+interface PriceCheckResult {
+  estimated_value: number;
+  price_range: string;
+  note: string;
+  is_collectible: boolean;
+  verified_brand: string | null;
+  refined_name: string;
+}
+
+const priceCheckCache = new TtlLruCache<PriceCheckResult>(500, 24 * 60 * 60 * 1000);
 
 export async function POST(req: NextRequest) {
   const limited = checkRateLimit(req, { route: "price-check", limit: 40 });
   if (limited) return limited;
   const unauth = await requireAuth(req);
   if (unauth) return unauth;
-  const creditBlocked = await consumeAiCredit(req, "price_check");
-  if (creditBlocked) return creditBlocked;
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -35,6 +45,23 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    const tooLarge = validateImagePayload(imageBase64);
+    if (tooLarge) return tooLarge;
+
+    // Serve cached price check for identical item/category/condition without spending a credit or Gemini call
+    const cacheKey = hashCacheKey(
+      itemName.trim().toLowerCase(),
+      category.trim().toLowerCase(),
+      condition.trim().toLowerCase()
+    );
+    const cached = priceCheckCache.get(cacheKey);
+    if (cached) {
+      return NextResponse.json({ ...cached, cached: true });
+    }
+
+    const creditBlocked = await consumeAiCredit(req, "price_check");
+    if (creditBlocked) return creditBlocked;
 
     const mimeMatch = imageBase64.match(/^data:(image\/\w+);base64,/);
     const mimeType = mimeMatch?.[1] || "image/jpeg";
@@ -119,7 +146,7 @@ Return ONLY valid JSON (no markdown fences):
       );
     }
 
-    return NextResponse.json({
+    const result: PriceCheckResult = {
       estimated_value: Math.max(0, Math.round(Number(parsed.estimated_value) || 0)),
       price_range: parsed.price_range || "",
       note: parsed.note || "",
@@ -129,7 +156,9 @@ Return ONLY valid JSON (no markdown fences):
           ? parsed.verified_brand.trim()
           : null,
       refined_name: parsed.refined_name || itemName,
-    });
+    };
+    priceCheckCache.set(cacheKey, result);
+    return NextResponse.json(result);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Unknown error" },

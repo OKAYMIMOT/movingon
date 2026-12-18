@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { consumeAiCredit } from "../../../lib/aiCredits";
 import { cleanJsonText, generateStructuredJson } from "../../../lib/aiProvider";
+import { validateImagePayload } from "../../../lib/imageGuard";
 import { checkRateLimit } from "../../../lib/rateLimit";
 import { requireAuth } from "../../../lib/requireAuth";
 
@@ -9,8 +10,6 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const unauth = await requireAuth(req);
   if (unauth) return unauth;
-  const creditBlocked = await consumeAiCredit(req, "identify");
-  if (creditBlocked) return creditBlocked;
 
   try {
     const { imageBase64, existingNames = [] } = (await req.json()) as {
@@ -24,6 +23,12 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    const tooLarge = validateImagePayload(imageBase64);
+    if (tooLarge) return tooLarge;
+
+    const creditBlocked = await consumeAiCredit(req, "identify");
+    if (creditBlocked) return creditBlocked;
 
     const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
 

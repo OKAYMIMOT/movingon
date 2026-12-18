@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { consumeAiCredit } from "../../../lib/aiCredits";
+import { hashCacheKey, TtlLruCache, validateImagePayload } from "../../../lib/imageGuard";
 import { checkRateLimit } from "../../../lib/rateLimit";
 import { requireAuth } from "../../../lib/requireAuth";
+
+const enhancePhotoCache = new TtlLruCache<string>(100, 2 * 60 * 60 * 1000);
 
 export async function POST(req: NextRequest) {
   const limited = checkRateLimit(req, { route: "enhance-photo", limit: 40 });
   if (limited) return limited;
   const unauth = await requireAuth(req);
   if (unauth) return unauth;
-  const creditBlocked = await consumeAiCredit(req, "enhance_photo");
-  if (creditBlocked) return creditBlocked;
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -31,6 +32,18 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    const tooLarge = validateImagePayload(imageBase64);
+    if (tooLarge) return tooLarge;
+
+    const cacheKey = hashCacheKey(itemName.trim().toLowerCase(), imageBase64);
+    const cachedImage = enhancePhotoCache.get(cacheKey);
+    if (cachedImage) {
+      return NextResponse.json({ imageBase64: cachedImage, cached: true });
+    }
+
+    const creditBlocked = await consumeAiCredit(req, "enhance_photo");
+    if (creditBlocked) return creditBlocked;
 
     const mimeMatch = imageBase64.match(/^data:(image\/\w+);base64,/);
     const mimeType = mimeMatch?.[1] || "image/jpeg";
@@ -102,8 +115,10 @@ RULES:
       );
     }
 
+    const enhancedDataUrl = `data:${outMime};base64,${outData}`;
+    enhancePhotoCache.set(cacheKey, enhancedDataUrl);
     return NextResponse.json({
-      imageBase64: `data:${outMime};base64,${outData}`,
+      imageBase64: enhancedDataUrl,
     });
   } catch (err) {
     return NextResponse.json(
