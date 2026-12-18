@@ -30,6 +30,18 @@
     return (s || "").replace(/\s+/g, " ").trim().toLowerCase();
   }
 
+  function extractListingTitleFromChat(text) {
+    const raw = (text || "").replace(/\s+/g, " ").trim();
+    const dotMatch = raw.match(/[·•]\s*([^·•\n]{3,80})/);
+    if (dotMatch && dotMatch[1]) {
+      const candidate = dotMatch[1]
+        .replace(/\b(view listing|mark as pending|mark as sold|rate buyer|more options).*$/i, "")
+        .trim();
+      if (candidate.length >= 3) return candidate;
+    }
+    return "this item";
+  }
+
   function findMatchingListing(text, listings) {
     if (!Array.isArray(listings) || listings.length === 0) return null;
     const hay = normText(text);
@@ -662,11 +674,10 @@
       const matchesListing = Boolean(findMatchingListing(rowText + " " + aria, listings));
       const lastChecked = checkedThreads.get(threadId) || 0;
 
-      // Strictly only open threads that match a MovingOn-published listing
-      // (on /marketplace/inbox every row shows "Buyer · Listing Title"; on Messenger also allow
-      // clicking the Marketplace folder or a matching listing row, verified again once opened).
+      // On /marketplace/inbox every row is a Marketplace buyer thread — allow opening unread/waiting rows
+      // even if Facebook truncated the listing title or localStorage listings are stale.
       const allowedToOpen = isMarketplaceInbox
-        ? matchesListing
+        ? true
         : matchesListing || aria.includes("marketplace") || rowLower.includes("marketplace");
 
       if (!allowedToOpen) continue;
@@ -871,9 +882,17 @@
       containerText || (document.querySelector('div[role="main"]')?.textContent || "").toLowerCase()
     );
     const listings = Array.isArray(ctx?.listings) ? ctx.listings : [];
-    const matchedListing = findMatchingListing(pageText, listings);
+    const matchedListing =
+      findMatchingListing(pageText, listings) ||
+      (isMarketplaceContextText(pageText)
+        ? {
+            title: extractListingTitleFromChat(pageText),
+            condition: "good",
+            price: 0,
+          }
+        : null);
     if (!matchedListing) {
-      log("Skipping non-MovingOn thread (no matching published listing)");
+      log("Skipping non-Marketplace thread (no matching listing)");
       checkedThreads.set(threadPath, Date.now());
       return;
     }
@@ -1029,9 +1048,9 @@
       return;
     }
 
-    // Strictly skip any chat that does NOT match a MovingOn-published listing
+    // Allow any Marketplace thread (matching a MovingOn listing, or on /marketplace/inbox)
     const fullPopupText = getFullPopupText(composer, containerText);
-    if (!findMatchingListing(fullPopupText, listings)) {
+    if (!findMatchingListing(fullPopupText, listings) && !isMarketplaceContextText(fullPopupText)) {
       checkedThreads.set(threadPath, Date.now());
       if (!clickNextThreadToCheck(listings)) {
         showPill("MovingOn AI Seller: Watching MovingOn listings");
