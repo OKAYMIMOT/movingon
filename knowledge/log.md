@@ -6,6 +6,16 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-18 - AI Seller Always-On Reliability, Natural Marketplace Replies & Outgoing Bubble Detection
+* **Accomplished**:
+  * **Always-On Auth Fallback (`web/lib/requireAuth.ts`)**: Added a 4-second timeout on `/auth/me` plus local unexpired-JWT validation fallback whenever Render (`movingon-api.onrender.com`) returns `5xx` (e.g., `502 Bad Gateway` / `no-deploy`) or is unreachable, so `POST /api/marketplace-reply` on Vercel never stalls.
+  * **Marketplace Inbox Matching & Title Fallback (`extension/messenger_responder.js`)**: Relaxed `findMatchingListing()` to handle truncated Facebook titles (`>= 40%` word overlap or 2+ leading words), allowed opening any unread/waiting row on `/marketplace/inbox`, and added `extractListingTitleFromChat()` so open Marketplace buyer threads are never silently skipped if `localStorage` listings are stale.
+  * **Natural, Human Marketplace Replies (`web/app/api/marketplace-reply/route.ts`)**: Filtered out past pickup dates, stopped dumping every date/time on initial `"Is this still available?"` inquiries (replies simply and asks when they'd like to pick up), and capped scheduling replies to 2–3 concise upcoming dates/windows only when the buyer asks.
+  * **Outgoing Seller Bubble Detection (`extension/messenger_responder.js`)**: Upgraded `hasSellerBubbleColor()` to detect CSS `gradient(` backgrounds (Facebook's purple/blue outgoing bubbles), `flex-end`/`row-reverse` containers, `"You sent"` row headings, and multi-line right-aligned bubbles in narrow popups so the AI seller never replies to the user's own messages.
+  * **Extension Sync**: Synced updated extension to `C:\Users\miles\Downloads\MovingOn-Auto-Poster`.
+* **Commits**: `2468330`, `fe6cc97`, `009084d`, `59929a8` (pushed to `main`, deployed on Vercel).
+* **Verified**: `npm run build` in `web/` passed cleanly (0 errors).
+
 ## 2026-12-14 - Live AI Seller Auth, Marketplace Inbox Unread Loop, MovingOn-Only Filter & Pickup Town Extraction
 * **Accomplished**:
   * **AI Seller Auth & Automatic Listing Context Sync (`extension/background.js`, `extension/bridge.js`, `extension/manifest.json`)**:
