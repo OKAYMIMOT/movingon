@@ -107,27 +107,58 @@ def test_admin_and_beta_unlimited_bypass_credit_limits():
     assert admin_resp.json()["unlimited"] is True
 
 
-def test_global_daily_and_monthly_free_spend_circuit_breakers(monkeypatch):
+def test_lifetime_20_dollar_cap_triggers_stripe_offer_and_unlock(monkeypatch):
     from app.config import settings
 
     token = _register_and_login("cap-user@example.com")
     headers = {"Authorization": f"Bearer {token}"}
 
-    # Set daily free cap to 5 cents: 1 enhance_photo (4c) passes, 2nd (4c -> 8c > 5c) blocked with 429
-    monkeypatch.setattr(settings, "daily_free_ai_cap_cents", 5)
-    monkeypatch.setattr(settings, "monthly_free_ai_cap_cents", 2000)
+    # Simulate lifetime free cap of 5 cents: 1st enhance (4c) passes, 2nd (4c -> 8c > 5c) returns 402 with Stripe checkout offer
+    monkeypatch.setattr(settings, "total_free_ai_cap_cents", 5)
+    monkeypatch.setattr(settings, "daily_free_ai_cap_cents", 500)
 
     first = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
     assert first.status_code == 200
 
-    blocked_daily = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
-    assert blocked_daily.status_code == 429
-    assert blocked_daily.json()["detail"]["code"] == "DAILY_CAP_REACHED"
+    blocked = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
+    assert blocked.status_code == 402
+    detail = blocked.json()["detail"]
+    assert detail["code"] == "FREE_BUDGET_REACHED"
+    assert detail["upgrade_required"] is True
+    assert detail["checkout_endpoint"] == "/billing/pass-checkout"
 
-    # Raise daily cap, tighten monthly cap to 5 cents -> blocked by monthly $20-style ceiling
-    monkeypatch.setattr(settings, "daily_free_ai_cap_cents", 500)
-    monkeypatch.setattr(settings, "monthly_free_ai_cap_cents", 5)
+    # User creates a Stripe Estate Pass checkout session
+    checkout = client.post(
+        "/billing/pass-checkout",
+        headers=headers,
+        json={"tier": "estate_pass"},
+    )
+    assert checkout.status_code == 200
+    assert checkout.json()["amount_cents"] == settings.stripe_estate_pass_cents
 
-    blocked_monthly = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
-    assert blocked_monthly.status_code == 429
-    assert blocked_monthly.json()["detail"]["code"] == "MONTHLY_CAP_REACHED"
+    # Retrieve user ID and simulate Stripe checkout.session.completed webhook
+    me = client.get("/auth/me", headers=headers).json()
+    webhook = client.post(
+        "/billing/webhook",
+        json={
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "id": "cs_test_pass_123",
+                    "amount_total": settings.stripe_estate_pass_cents,
+                    "metadata": {"user_id": str(me["id"]), "tier": "estate_pass"},
+                }
+            },
+        },
+    )
+    assert webhook.status_code == 200
+
+    # Paid user now has estate_pass credits and bypasses the $20 free-tier cap!
+    bal = client.get("/ai/credits", headers=headers).json()
+    assert bal["plan_tier"] == "estate_pass"
+    assert bal["scans_remaining"] >= 300
+    assert bal["enhancements_remaining"] >= 150
+
+    after_pay = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
+    assert after_pay.status_code == 200
+    assert after_pay.json()["plan_tier"] == "estate_pass"

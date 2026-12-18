@@ -109,12 +109,37 @@ def consume_credit(
                 "code": "CREDIT_LIMIT_REACHED",
                 "action": action,
                 "plan_tier": current_user.plan_tier,
-                "message": "You have reached your free allowance for this feature. Contact MovingOn if you need more credits for your estate sale.",
+                "upgrade_required": True,
+                "checkout_endpoint": "/billing/pass-checkout",
+                "estate_pass_price_cents": settings.stripe_estate_pass_cents,
+                "message": "You have used your free allowance for this feature. Purchase a MovingOn Estate Pass to unlock your whole home.",
             },
         )
 
-    # Global free-tier circuit breakers (daily & 30-day rolling caps) so total spend stays under budget
+    # Hard lifetime $20 total free-tier cap (plus optional daily cap). Paid users bypass this completely.
     if current_user.plan_tier == "free":
+        if settings.total_free_ai_cap_cents > 0:
+            total_free_spent = (
+                db.scalar(
+                    select(func.coalesce(func.sum(AiUsageEvent.estimated_cost_cents), 0)).where(
+                        AiUsageEvent.plan_tier == "free"
+                    )
+                )
+                or 0
+            )
+            if int(total_free_spent) + cost_cents > settings.total_free_ai_cap_cents:
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail={
+                        "code": "FREE_BUDGET_REACHED",
+                        "action": action,
+                        "plan_tier": current_user.plan_tier,
+                        "upgrade_required": True,
+                        "checkout_endpoint": "/billing/pass-checkout",
+                        "estate_pass_price_cents": settings.stripe_estate_pass_cents,
+                        "message": "MovingOn's free community AI budget ($20 total) has been reached. Purchase a MovingOn Estate Pass via Stripe to unlock your whole estate sale.",
+                    },
+                )
         now = datetime.now(UTC)
         if settings.daily_free_ai_cap_cents > 0:
             day_start = now - timedelta(hours=24)
@@ -129,29 +154,15 @@ def consume_credit(
             )
             if int(daily_spent) + cost_cents > settings.daily_free_ai_cap_cents:
                 raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
                     detail={
                         "code": "DAILY_CAP_REACHED",
-                        "message": "MovingOn's free community AI budget for today has been reached. Please try again tomorrow.",
-                    },
-                )
-        if settings.monthly_free_ai_cap_cents > 0:
-            month_start = now - timedelta(days=30)
-            monthly_spent = (
-                db.scalar(
-                    select(func.coalesce(func.sum(AiUsageEvent.estimated_cost_cents), 0)).where(
-                        AiUsageEvent.plan_tier == "free",
-                        AiUsageEvent.created_at >= month_start,
-                    )
-                )
-                or 0
-            )
-            if int(monthly_spent) + cost_cents > settings.monthly_free_ai_cap_cents:
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail={
-                        "code": "MONTHLY_CAP_REACHED",
-                        "message": "MovingOn's free community AI budget for this month ($20 cap) has been reached. Check back soon!",
+                        "action": action,
+                        "plan_tier": current_user.plan_tier,
+                        "upgrade_required": True,
+                        "checkout_endpoint": "/billing/pass-checkout",
+                        "estate_pass_price_cents": settings.stripe_estate_pass_cents,
+                        "message": "MovingOn's daily free AI budget has been reached. Purchase a MovingOn Estate Pass via Stripe to continue immediately, or try again tomorrow.",
                     },
                 )
 

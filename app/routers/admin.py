@@ -32,8 +32,10 @@ class AdminOverviewResponse(BaseModel):
     ai_calls_24h: int = 0
     ai_free_spend_24h_cents: int = 0
     ai_free_spend_30d_cents: int = 0
+    ai_free_spend_total_cents: int = 0
     daily_free_ai_cap_cents: int = 500
     monthly_free_ai_cap_cents: int = 2000
+    total_free_ai_cap_cents: int = 2000
 
 
 class BetaGrantRequest(BaseModel):
@@ -103,6 +105,14 @@ def admin_overview(
         )
         or 0
     )
+    ai_free_spend_total_cents = (
+        db.scalar(
+            select(func.coalesce(func.sum(AiUsageEvent.estimated_cost_cents), 0)).where(
+                AiUsageEvent.plan_tier == "free",
+            )
+        )
+        or 0
+    )
 
     return AdminOverviewResponse(
         total_users=db.scalar(select(func.count(User.id))) or 0,
@@ -119,8 +129,10 @@ def admin_overview(
         ai_calls_24h=int(ai_calls_24h),
         ai_free_spend_24h_cents=int(ai_free_spend_24h_cents),
         ai_free_spend_30d_cents=int(ai_free_spend_30d_cents),
+        ai_free_spend_total_cents=int(ai_free_spend_total_cents),
         daily_free_ai_cap_cents=settings.daily_free_ai_cap_cents,
         monthly_free_ai_cap_cents=settings.monthly_free_ai_cap_cents,
+        total_free_ai_cap_cents=settings.total_free_ai_cap_cents,
     )
 
 

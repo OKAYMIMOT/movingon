@@ -56,9 +56,14 @@ export async function consumeAiCredit(
         {
           error:
             (detail.message as string) ||
-            "You have used all included free trial AI credits. Upgrade to an Estate Pass to continue.",
+            "MovingOn's free AI budget has been reached. Purchase an Estate Pass via Stripe to continue.",
           code: (detail.code as string) || "CREDIT_LIMIT_REACHED",
           upgradeRequired: true,
+          checkoutEndpoint: "/api/checkout",
+          estatePassPriceCents:
+            typeof detail.estate_pass_price_cents === "number"
+              ? detail.estate_pass_price_cents
+              : 2900,
           action,
         },
         { status: 402 }
