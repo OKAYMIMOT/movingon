@@ -37,7 +37,7 @@
     // Pass 1: exact normalized title substring
     const exact = listings.find((l) => l?.title && hay.includes(normText(l.title)));
     if (exact) return exact;
-    // Pass 2: significant word overlap (>= 60% of 3+ char words)
+    // Pass 2: significant word overlap (>= 40% or >= 2 leading words for truncated FB titles)
     for (const l of listings) {
       if (!l?.title) continue;
       const words = normText(l.title)
@@ -46,7 +46,10 @@
         .filter((w) => w.length >= 3);
       if (words.length === 0) continue;
       const hits = words.filter((w) => hay.includes(w)).length;
-      if (hits / words.length >= 0.6) return l;
+      const leadingHits = words.slice(0, 2).filter((w) => hay.includes(w)).length;
+      if (hits / words.length >= 0.4 || (words.length >= 2 && leadingHits === 2)) {
+        return l;
+      }
     }
     return null;
   }
