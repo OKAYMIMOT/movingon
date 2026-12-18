@@ -1,8 +1,12 @@
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
+from app.config import settings
 from app.db import get_db
 from app.models import AiUsageEvent, User, UserRole
 
@@ -105,9 +109,51 @@ def consume_credit(
                 "code": "CREDIT_LIMIT_REACHED",
                 "action": action,
                 "plan_tier": current_user.plan_tier,
-                "message": "You have used all included free trial AI credits for this feature. Upgrade to an Estate Pass to unlock the whole house.",
+                "message": "You have reached your free allowance for this feature. Contact MovingOn if you need more credits for your estate sale.",
             },
         )
+
+    # Global free-tier circuit breakers (daily & 30-day rolling caps) so total spend stays under budget
+    if current_user.plan_tier == "free":
+        now = datetime.now(UTC)
+        if settings.daily_free_ai_cap_cents > 0:
+            day_start = now - timedelta(hours=24)
+            daily_spent = (
+                db.scalar(
+                    select(func.coalesce(func.sum(AiUsageEvent.estimated_cost_cents), 0)).where(
+                        AiUsageEvent.plan_tier == "free",
+                        AiUsageEvent.created_at >= day_start,
+                    )
+                )
+                or 0
+            )
+            if int(daily_spent) + cost_cents > settings.daily_free_ai_cap_cents:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail={
+                        "code": "DAILY_CAP_REACHED",
+                        "message": "MovingOn's free community AI budget for today has been reached. Please try again tomorrow.",
+                    },
+                )
+        if settings.monthly_free_ai_cap_cents > 0:
+            month_start = now - timedelta(days=30)
+            monthly_spent = (
+                db.scalar(
+                    select(func.coalesce(func.sum(AiUsageEvent.estimated_cost_cents), 0)).where(
+                        AiUsageEvent.plan_tier == "free",
+                        AiUsageEvent.created_at >= month_start,
+                    )
+                )
+                or 0
+            )
+            if int(monthly_spent) + cost_cents > settings.monthly_free_ai_cap_cents:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail={
+                        "code": "MONTHLY_CAP_REACHED",
+                        "message": "MovingOn's free community AI budget for this month ($20 cap) has been reached. Check back soon!",
+                    },
+                )
 
     new_balance = current_balance - 1
     setattr(current_user, col_name, new_balance)

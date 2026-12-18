@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     stripe_flat_fee_cents: int = 49900
     turnstile_secret_key: str | None = None
     register_rate_limit_per_hour: int = 10
+    daily_free_ai_cap_cents: int = 500
+    monthly_free_ai_cap_cents: int = 2000
     ebay_oauth_token: str | None = None
     meta_graph_token: str | None = None
     sentry_dsn: str | None = None

@@ -105,3 +105,29 @@ def test_admin_and_beta_unlimited_bypass_credit_limits():
     )
     assert admin_resp.status_code == 200
     assert admin_resp.json()["unlimited"] is True
+
+
+def test_global_daily_and_monthly_free_spend_circuit_breakers(monkeypatch):
+    from app.config import settings
+
+    token = _register_and_login("cap-user@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Set daily free cap to 5 cents: 1 enhance_photo (4c) passes, 2nd (4c -> 8c > 5c) blocked with 429
+    monkeypatch.setattr(settings, "daily_free_ai_cap_cents", 5)
+    monkeypatch.setattr(settings, "monthly_free_ai_cap_cents", 2000)
+
+    first = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
+    assert first.status_code == 200
+
+    blocked_daily = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
+    assert blocked_daily.status_code == 429
+    assert blocked_daily.json()["detail"]["code"] == "DAILY_CAP_REACHED"
+
+    # Raise daily cap, tighten monthly cap to 5 cents -> blocked by monthly $20-style ceiling
+    monkeypatch.setattr(settings, "daily_free_ai_cap_cents", 500)
+    monkeypatch.setattr(settings, "monthly_free_ai_cap_cents", 5)
+
+    blocked_monthly = client.post("/ai/consume-credit", headers=headers, json={"action": "enhance_photo"})
+    assert blocked_monthly.status_code == 429
+    assert blocked_monthly.json()["detail"]["code"] == "MONTHLY_CAP_REACHED"
