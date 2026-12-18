@@ -36,10 +36,34 @@ class User(Base):
         nullable=False,
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    plan_tier: Mapped[str] = mapped_column(String(32), default="free", nullable=False)
+    scans_remaining: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    enhancements_remaining: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    price_checks_remaining: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    listings_remaining: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    is_beta_unlimited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         nullable=False,
+    )
+
+
+class AiUsageEvent(Base):
+    __tablename__ = "ai_usage_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    action: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    plan_tier: Mapped[str] = mapped_column(String(32), default="free", nullable=False)
+    estimated_cost_cents: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+        index=True,
     )
 
 

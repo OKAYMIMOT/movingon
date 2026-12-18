@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { consumeAiCredit } from "../../../lib/aiCredits";
 import { cleanJsonText, generateStructuredJson } from "../../../lib/aiProvider";
 import { checkRateLimit } from "../../../lib/rateLimit";
 import { requireAuth } from "../../../lib/requireAuth";
@@ -8,6 +9,8 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const unauth = await requireAuth(req);
   if (unauth) return unauth;
+  const creditBlocked = await consumeAiCredit(req, "marketplace_listing");
+  if (creditBlocked) return creditBlocked;
 
   try {
     const {

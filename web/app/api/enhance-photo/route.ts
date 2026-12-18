@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { consumeAiCredit } from "../../../lib/aiCredits";
 import { checkRateLimit } from "../../../lib/rateLimit";
 import { requireAuth } from "../../../lib/requireAuth";
 
@@ -7,6 +8,8 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const unauth = await requireAuth(req);
   if (unauth) return unauth;
+  const creditBlocked = await consumeAiCredit(req, "enhance_photo");
+  if (creditBlocked) return creditBlocked;
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {

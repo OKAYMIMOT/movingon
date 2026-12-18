@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers.admin import router as admin_router
+from app.routers.ai_credits import router as ai_credits_router
 from app.routers.auth import router as auth_router
 from app.routers.billing import router as billing_router
 from app.routers.finance import router as finance_router
@@ -44,6 +45,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth_router)
+app.include_router(ai_credits_router)
 app.include_router(billing_router)
 app.include_router(properties_router)
 app.include_router(videos_router)
