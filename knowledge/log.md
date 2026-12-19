@@ -6,6 +6,12 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-18 (Evening) - Custom Domain (`www.movingonpantry.com`) Production Wiring
+* **Accomplished**:
+  * Configured `https://www.movingonpantry.com` (with `movingonpantry.com` 308 redirect) across backend `app/config.py` (`app_web_url` for Stripe Checkout), `app/main.py` & `render.yaml` (`CORS_ORIGINS`), Chrome extension `v1.0.8` (`extension/manifest.json`, `extension/background.js`, `extension/popup.js`), and `README.md`.
+* **Commit**: `2f4cad0` (pushed to `main`, live on Vercel + Render).
+* **Verified**: `28 passed` (`pytest tests -q`), `next build` succeeded (`16/16` routes), `https://www.movingonpantry.com` returned `HTTP/1.1 200 OK`.
+
 ## 2026-12-18 - AI Seller Always-On Reliability, Natural Marketplace Replies & Outgoing Bubble Detection
 * **Accomplished**:
   * **Always-On Auth Fallback (`web/lib/requireAuth.ts`)**: Added a 4-second timeout on `/auth/me` plus local unexpired-JWT validation fallback whenever Render (`movingon-api.onrender.com`) returns `5xx` (e.g., `502 Bad Gateway` / `no-deploy`) or is unreachable, so `POST /api/marketplace-reply` on Vercel never stalls.
