@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     stripe_webhook_secret: str | None = None
     stripe_flat_fee_cents: int = 49900
     stripe_estate_pass_cents: int = 5000
-    app_web_url: str = "https://movingon-nine.vercel.app"
+    app_web_url: str = "https://www.movingonpantry.com"
     turnstile_secret_key: str | None = None
     register_rate_limit_per_hour: int = 10
     daily_free_ai_cap_cents: int = 2000

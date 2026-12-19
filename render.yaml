@@ -15,7 +15,9 @@ services:
           name: movingon-db
           property: connectionString
       - key: CORS_ORIGINS
-        value: https://movingon-nine.vercel.app,http://localhost:3000,http://localhost:3001
+        value: https://www.movingonpantry.com,https://movingonpantry.com,https://movingon-nine.vercel.app,http://localhost:3000,http://localhost:3001
+      - key: APP_WEB_URL
+        value: https://www.movingonpantry.com
 
 databases:
   - name: movingon-db

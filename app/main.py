@@ -34,7 +34,7 @@ app = FastAPI(title="MovingOn API", version="0.1.0")
 
 _cors_env = os.getenv(
     "CORS_ORIGINS",
-    "https://movingon-nine.vercel.app,http://localhost:3000,http://localhost:3001",
+    "https://www.movingonpantry.com,https://movingonpantry.com,https://movingon-nine.vercel.app,http://localhost:3000,http://localhost:3001",
 )
 _allowed_origins = [o.strip() for o in _cors_env.split(",") if o.strip()]
 app.add_middleware(

@@ -41,5 +41,5 @@ document.getElementById("openInbox")?.addEventListener("click", () => {
 });
 
 document.getElementById("openApp")?.addEventListener("click", () => {
-  chrome.tabs.create({ url: "https://movingon-nine.vercel.app/portal" });
+  chrome.tabs.create({ url: "https://www.movingonpantry.com/portal" });
 });
