@@ -6,11 +6,13 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
-## 2026-12-20 - Custom Domain Migration (`www.movingon.online`)
+## 2026-12-20 - Custom Domain Migration (`www.movingon.online`) & Render Alembic Fix
 * **Accomplished**:
-  * Migrated production domain references from `www.movingonpantry.com` to `https://www.movingon.online` (with `movingon.online` 308 redirect) across `app/config.py` (`app_web_url` for Stripe Checkout), `app/main.py` & `render.yaml` (`CORS_ORIGINS`, `APP_WEB_URL`), Chrome extension `v1.0.9` (`extension/manifest.json`, `extension/background.js`, `extension/popup.js`), and `README.md`.
+  * Migrated production domain references from `www.movingonpantry.com` to `https://www.movingon.online` (with `movingon.online` 308 permanent redirect) across `app/config.py` (`app_web_url` for Stripe Checkout), `app/main.py` & `render.yaml` (`CORS_ORIGINS`, `APP_WEB_URL`), Chrome extension `v1.0.9` (`extension/manifest.json`, `extension/background.js`, `extension/popup.js`), and `README.md`.
+  * Fixed Render startup migration failure by shortening Alembic revision `0017` ID from `0017_generous_free_starter_credits` (34 chars, exceeding PostgreSQL `alembic_version.version_num` `VARCHAR(32)` limit) to `0017_starter_credits_300` (24 chars) in `migrations/versions/0017_generous_free_starter_credits.py`.
   * Synced Chrome extension `v1.0.9` to `C:\Users\miles\Downloads\MovingOn-Auto-Poster`.
-* **Verified**: `28 passed` (`pytest tests -q`), `next build` succeeded (`16/16` routes).
+* **Commits**: `6e2ddab`, `7d55dbe` (pushed to `main`, live on Vercel + Render).
+* **Verified**: `28 passed` (`pytest tests -q`), `next build` succeeded (`16/16` routes), `https://movingon.online` returned `308` → `https://www.movingon.online/`, `https://www.movingon.online` returned `200 OK`, and `https://movingon-api.onrender.com/health/live` returned `200 OK` with `access-control-allow-origin: https://www.movingon.online`.
 
 ## 2026-12-18 (Evening) - Custom Domain (`www.movingonpantry.com`) Production Wiring
 * **Accomplished**:

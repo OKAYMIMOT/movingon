@@ -8,7 +8,7 @@ It's Saturday morning. Sarah Jenkins stands in the living room of her late mothe
 ---
 
 ### Act 1: Effortless Walkthrough (Phone Camera → Live Desktop Sync)
-Sarah opens **MovingOn** on her iPhone, taps **Begin Scan**, and slowly pans around the living room and dining room.
+Sarah opens **MovingOn** (`https://www.movingon.online`) on her iPhone—starting with **300 free starter AI credits** across scans, studio enhancements, price checks, and listings—taps **Begin Scan**, and slowly pans around the living room and dining room.
 - As she moves, MovingOn's camera AI recognizes each item—even stacking the 6 matching dining chairs into a single entry with `Qty: 6`—estimates fair resale prices, and crops clean photos.
 - Every item she scans on her phone **pops up automatically on her laptop screen** on the kitchen counter within seconds—no AirDrop, no emailing photos to herself, no re-logging in.
 
