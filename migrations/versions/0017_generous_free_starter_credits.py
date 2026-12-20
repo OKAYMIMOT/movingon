@@ -1,6 +1,6 @@
 """raise default free starter credits to 300 across scans, enhancements, price checks, and listings
 
-Revision ID: 0017_generous_free_starter_credits
+Revision ID: 0017_starter_credits_300
 Revises: 0016_ai_credits_and_usage
 Create Date: 2026-12-18 15:00:00.000000
 """
@@ -10,7 +10,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0017_generous_free_starter_credits"
+revision: str = "0017_starter_credits_300"
 down_revision: str | None = "0016_ai_credits_and_usage"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
