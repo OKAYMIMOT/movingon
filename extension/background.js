@@ -96,8 +96,8 @@ function reinjectContentScripts() {
   chrome.tabs.query(
     {
       url: [
-        "https://www.movingonpantry.com/*",
-        "https://movingonpantry.com/*",
+        "https://www.movingon.online/*",
+        "https://movingon.online/*",
         "https://movingon-nine.vercel.app/*",
         "https://*.vercel.app/*",
         "http://localhost:3000/*",
@@ -353,7 +353,7 @@ function returnToMovingOnTab() {
       const match = (tabs || []).find(
         (t) =>
           t.url &&
-          (t.url.includes("movingonpantry.com") ||
+          (t.url.includes("movingon.online") ||
             t.url.includes("movingon-nine.vercel.app") ||
             t.url.includes("localhost:3000") ||
             t.url.includes("localhost:3001"))
@@ -907,8 +907,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const tabs = await chrome.tabs.query({
         url: [
-          "https://www.movingonpantry.com/*",
-          "https://movingonpantry.com/*",
+          "https://www.movingon.online/*",
+          "https://movingon.online/*",
           "https://movingon-nine.vercel.app/*",
           "http://localhost:3000/*",
           "http://localhost:3001/*",
@@ -1091,8 +1091,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         chrome.tabs.query(
           {
             url: [
-              "https://www.movingonpantry.com/*",
-              "https://movingonpantry.com/*",
+              "https://www.movingon.online/*",
+              "https://movingon.online/*",
               "https://movingon-nine.vercel.app/*",
               "http://localhost:3000/*",
               "http://localhost:3001/*",
@@ -1135,7 +1135,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }
-      const res = await fetch("https://www.movingonpantry.com/api/marketplace-reply", {
+      const res = await fetch("https://www.movingon.online/api/marketplace-reply", {
         method: "POST",
         headers,
         body: JSON.stringify(payload),

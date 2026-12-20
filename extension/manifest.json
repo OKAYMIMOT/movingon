@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "MovingOn",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Automatically fills and publishes your MovingOn estate sale listings to Facebook Marketplace, Craigslist, OfferUp, Mercari, Poshmark, Nextdoor, and eBay.",
   "permissions": ["tabs", "storage", "unlimitedStorage", "scripting", "alarms"],
   "host_permissions": [
-    "https://www.movingonpantry.com/*",
-    "https://movingonpantry.com/*",
+    "https://www.movingon.online/*",
+    "https://movingon.online/*",
     "https://movingon-nine.vercel.app/*",
     "https://movingon-api.onrender.com/*",
     "http://localhost:3000/*",
@@ -40,8 +40,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.movingonpantry.com/*",
-        "https://movingonpantry.com/*",
+        "https://www.movingon.online/*",
+        "https://movingon.online/*",
         "https://movingon-nine.vercel.app/*",
         "http://localhost:3000/*",
         "http://localhost:3001/*"

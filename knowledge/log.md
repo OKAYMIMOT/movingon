@@ -6,6 +6,12 @@ description: Reverse-chronological log of milestones, migrations, and pull reque
 
 # MovingOn Log
 
+## 2026-12-20 - Custom Domain Migration (`www.movingon.online`)
+* **Accomplished**:
+  * Migrated production domain references from `www.movingonpantry.com` to `https://www.movingon.online` (with `movingon.online` 308 redirect) across `app/config.py` (`app_web_url` for Stripe Checkout), `app/main.py` & `render.yaml` (`CORS_ORIGINS`, `APP_WEB_URL`), Chrome extension `v1.0.9` (`extension/manifest.json`, `extension/background.js`, `extension/popup.js`), and `README.md`.
+  * Synced Chrome extension `v1.0.9` to `C:\Users\miles\Downloads\MovingOn-Auto-Poster`.
+* **Verified**: `28 passed` (`pytest tests -q`), `next build` succeeded (`16/16` routes).
+
 ## 2026-12-18 (Evening) - Custom Domain (`www.movingonpantry.com`) Production Wiring
 * **Accomplished**:
   * Configured `https://www.movingonpantry.com` (with `movingonpantry.com` 308 redirect) across backend `app/config.py` (`app_web_url` for Stripe Checkout), `app/main.py` & `render.yaml` (`CORS_ORIGINS`), Chrome extension `v1.0.8` (`extension/manifest.json`, `extension/background.js`, `extension/popup.js`), and `README.md`.
